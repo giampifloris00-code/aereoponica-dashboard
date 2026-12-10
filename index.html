@@ -1771,17 +1771,17 @@
         <div class="stat-row"><span>Versione installata:</span><b id="fw-version">--</b></div>
         <div class="stat-row"><span>Ultima versione su GitHub:</span><b id="upd-latest">--</b></div>
         <div class="stat-row"><span>Token GitHub:</span><b id="gh-token-status">--</b></div>
-        <p style="color: var(--text-muted); font-size: 0.85rem; margin: 10px 0;">
+        <p id="gh-token-help" style="color: var(--text-muted); font-size: 0.85rem; margin: 10px 0;">
           Il repository è privato: serve un token GitHub <b>fine-grained</b>, di sola lettura
           (<b>Contents: Read-only</b>), valido solo per il repository <b>aereoponica</b>.
           Incollalo qui: viene salvato solo nella memoria dell'ESP32 e non viene mai mostrato.
           Lascia il campo vuoto e premi Salva per rimuoverlo.
         </p>
-        <div class="form-group"><label>Token GitHub (fine-grained, read-only):</label>
+        <div class="form-group" id="gh-token-field"><label>Token GitHub (fine-grained, read-only):</label>
           <input type="password" id="gh-token-input" class="form-input" placeholder="github_pat_..." autocomplete="off"></div>
         <div style="display: flex; gap: 12px; flex-wrap: wrap;">
-          <button class="btn btn-outline" onclick="saveGithubToken()">💾 Salva Token</button>
-          <button class="btn btn-primary" onclick="checkFirmwareUpdate()">🔎 Controlla Aggiornamenti</button>
+          <button class="btn btn-outline" id="btn-save-github-token" onclick="saveGithubToken()">💾 Salva Token</button>
+          <button class="btn btn-primary" id="btn-check-update" onclick="checkFirmwareUpdate()">🔎 Controlla Aggiornamenti</button>
           <button class="btn btn-danger" id="btn-do-update" onclick="doFirmwareUpdate()" style="display: none;">⬆️ Aggiorna Ora</button>
         </div>
         <div id="upd-status" style="font-size: 0.85rem; color: var(--text-muted); margin-top: 10px;">Mai controllato</div>
@@ -1841,8 +1841,7 @@
     // le rifiuta comunque con la sua allowlist.
     var LOCAL_ONLY_ACTIONS = [
       'save_wifi_config', 'save_valve_pins', 'save_pin_config',
-      'save_github_token', 'save_mqtt_config', 'check_update',
-      'do_update', 'reboot_esp32'
+      'save_github_token', 'save_mqtt_config', 'reboot_esp32'
     ];
     // Card della scheda Configurazione da nascondere da remoto
     // (riconosciute dal titolo, cosi' la sorgente locale non cambia).
@@ -1851,7 +1850,6 @@
       'Assegnazione Ingressi Sonde',
       'Assegnazione Uscite Valvole',
       'Strumenti di Manutenzione',
-      'Aggiornamento Firmware (GitHub)',
       'Accesso Remoto (EMQX Cloud)'
     ];
 
@@ -1866,7 +1864,16 @@
       connectedAt: 0,        // ultima connessione MQTT riuscita (ms)
       historyPending: {},    // req -> richiesta storico in attesa di chunk
       historySeq: 0,         // contatore per req id univoci
-      historyTimeoutMs: 20000 // attesa max chunk storico (test: riducibile)
+      historyTimeoutMs: 20000, // attesa max chunk storico (test: riducibile)
+      updatePending: null,   // check/do_update remoto in attesa di esito
+      updateNotice: '',      // esito aggiornamento da mostrare nel banner
+      updateNoticeUntil: 0,  // scadenza banner esito (ms)
+      updateSeq: 0,          // contatore req aggiornamento
+      updateCheckTimeoutMs: 90000,
+      updateDoTimeoutMs: 600000,
+      lastFwVersion: '',     // ultima versione vista nello state
+      lastUpdStatus: '',     // ultimo upd_status visto nello state
+      lastUpdLatest: ''      // ultima release vista nello state
     };
 
     function el(id) { return document.getElementById(id); }
@@ -1913,11 +1920,97 @@
       if (statusText) statusText.innerText = text;
     }
 
+    function setUpdateButtonsDisabled(disabled) {
+      var checkBtn = el('btn-check-update');
+      var doBtn = el('btn-do-update');
+      if (checkBtn) checkBtn.disabled = !!disabled;
+      if (doBtn && disabled) doBtn.disabled = true;
+      // Quando si riabilita, il pulsante Aggiorna resta governato da
+      // upd_available nella dashboard: qui non lo forziamo mai attivo.
+    }
+
+    function finishRemoteUpdate(notice) {
+      transport.updatePending = null;
+      transport.updateNotice = notice || '';
+      transport.updateNoticeUntil = notice ? Date.now() + 30000 : 0;
+      setUpdateButtonsDisabled(false);
+      updateBanner();
+    }
+
+    function expireRemoteUpdateIfNeeded() {
+      var pending = transport.updatePending;
+      if (!pending) return;
+      var timeout = pending.action === 'do_update'
+        ? transport.updateDoTimeoutMs : transport.updateCheckTimeoutMs;
+      if (Date.now() - pending.startedAt <= timeout) return;
+      finishRemoteUpdate(
+        '⚠️ Nessuna conferma dall\'ESP32 entro il tempo atteso per ' +
+        (pending.action === 'do_update'
+          ? 'l\'aggiornamento firmware. Non riprovare subito: verifica ' +
+            'dalla dashboard locale versione e stato prima di un nuovo tentativo.'
+          : 'il controllo aggiornamenti. Verifica che l\'impianto sia ' +
+            'online e riprova.'));
+    }
+
+    // Lo state periodico puo' arrivare subito dopo l'invio, prima che
+    // l'ESP32 riceva il comando: non deve chiudere l'attesa. L'esito e'
+    // riconosciuto da nuova versione, passaggio offline->state, oppure
+    // upd_status cambiato con upd_busy falso dopo un minimo di attesa.
+    function noteStateForUpdate(data) {
+      if (!data || typeof data !== 'object') return;
+      var previousVersion = transport.lastFwVersion;
+      if (data.fw_version) transport.lastFwVersion = String(data.fw_version);
+      if (data.upd_status !== undefined) {
+        transport.lastUpdStatus = String(data.upd_status || '');
+      }
+      if (data.upd_latest !== undefined) {
+        transport.lastUpdLatest = String(data.upd_latest || '');
+      }
+      var pending = transport.updatePending;
+      if (!pending) return;
+      if (pending.action === 'do_update' && data.fw_version &&
+          pending.fromVersion && String(data.fw_version) !== pending.fromVersion) {
+        finishRemoteUpdate('✅ Aggiornamento firmware completato: ' +
+          'l\'ESP32 e\' tornato online con la versione v' +
+          data.fw_version + '.');
+        return;
+      }
+      var statusChanged = data.upd_status !== undefined &&
+        String(data.upd_status || '') !== pending.initialStatus;
+      var waitedEnough = Date.now() - pending.startedAt >= 1000;
+      if (!data.upd_busy && waitedEnough &&
+          (pending.sawOffline || statusChanged)) {
+        if (pending.action === 'do_update') {
+          finishRemoteUpdate('ℹ️ L\'ESP32 e\' tornato online con la ' +
+            'versione v' + (data.fw_version || pending.fromVersion || '?') +
+            '. Esito aggiornamento: ' +
+            (data.upd_status || 'controlla lo stato nella card firmware.'));
+        } else {
+          finishRemoteUpdate('');
+        }
+      }
+    }
+
     function updateBanner() {
+      expireRemoteUpdateIfNeeded();
       var banner = el('remote-offline-banner');
       if (!banner) return;
       var text = '';
-      if (transport.client && transport.espOnline === false) {
+      var pending = transport.updatePending;
+      if (pending && pending.action === 'do_update') {
+        text = '⬆️ Aggiornamento firmware in corso: le uscite vengono ' +
+               'spente, l\'ESP32 scarica e installa la nuova versione e ' +
+               'si riavvia da solo. Questa pagina si scolleghera\' ' +
+               'temporaneamente e si ricolleghera\' da sola: attendi, ' +
+               'non togliere l\'alimentazione e non inviare altri comandi.';
+      } else if (pending && pending.action === 'check_update') {
+        text = '🔎 Controllo aggiornamenti in corso: l\'ESP32 sospende ' +
+               'temporaneamente EMQX per interrogare GitHub, quindi la ' +
+               'pagina puo\' risultare offline per qualche secondo. Attendi.';
+      } else if (transport.updateNotice &&
+                 Date.now() < transport.updateNoticeUntil) {
+        text = transport.updateNotice;
+      } else if (transport.client && transport.espOnline === false) {
         text = '⚠️ ESP32 offline: i dati mostrati sono l\'ultimo stato ' +
                'ricevuto e i comandi non arriveranno finche\' l\'impianto ' +
                'non torna online (alimentazione/Wi-Fi di casa).';
@@ -2032,6 +2125,9 @@
         var text = payload.toString();
         if (topic === TOPIC_STATUS) {
           transport.espOnline = (text.trim() === 'online');
+          if (!transport.espOnline && transport.updatePending) {
+            transport.updatePending.sawOffline = true;
+          }
           if (!transport.espOnline) setHeaderStatus('ESP32 offline', false);
           else if (transport.client) setHeaderStatus('Online (remoto)', true);
           updateBanner();
@@ -2043,11 +2139,17 @@
         }
         if (topic === TOPIC_STATE) {
           transport.lastStateAt = Date.now();
-          updateBanner();
+          var stateData = null;
+          try { stateData = JSON.parse(text); } catch (e) {}
+          noteStateForUpdate(stateData);
           var s = transport.socket;
           if (s && typeof s.onmessage === 'function') {
             s.onmessage({ data: text });
           }
+          // handleIncomingData puo' riabilitare Aggiorna in base a
+          // upd_available: durante un'operazione remota resta disabilitato.
+          if (transport.updatePending) setUpdateButtonsDisabled(true);
+          updateBanner();
         }
       });
     }
@@ -2085,12 +2187,47 @@
 
     RemoteMqttSocket.prototype.send = function (data) {
       var text = String(data);
+      var parsed = null;
       var action = '';
-      try { action = JSON.parse(text).action || ''; } catch (e) {}
+      try {
+        parsed = JSON.parse(text);
+        action = parsed.action || '';
+      } catch (e) {}
       if (LOCAL_ONLY_ACTIONS.indexOf(action) >= 0) {
         alert('Questa funzione e\' disponibile solo dalla dashboard ' +
               'locale, in rete di casa.');
         return;
+      }
+      if (action === 'check_update' || action === 'do_update') {
+        expireRemoteUpdateIfNeeded();
+        if (transport.updatePending) {
+          alert('Un controllo/aggiornamento firmware e\' gia\' in corso: ' +
+                'attendi l\'esito prima di inviare un altro comando.');
+          return;
+        }
+        if (!transport.client || !transport.client.connected) {
+          alert('Non sei connesso a EMQX: comando non inviato.');
+          return;
+        }
+        transport.updateSeq++;
+        parsed.req = 'upd-' + Date.now().toString(36) + '-' +
+          transport.updateSeq + '-' +
+          Math.random().toString(16).slice(2, 8);
+        parsed.issued_at = Date.now(); // firmware: scade dopo 3 minuti
+        text = JSON.stringify(parsed);
+        transport.updatePending = {
+          action: action,
+          req: parsed.req,
+          startedAt: Date.now(),
+          fromVersion: transport.lastFwVersion,
+          targetVersion: transport.lastUpdLatest,
+          initialStatus: transport.lastUpdStatus,
+          sawOffline: false
+        };
+        transport.updateNotice = '';
+        transport.updateNoticeUntil = 0;
+        setUpdateButtonsDisabled(true);
+        updateBanner();
       }
       var bytes = new TextEncoder().encode(text).length;
       if (bytes > MAX_CMD_BYTES) {
@@ -2243,9 +2380,36 @@
           '<p class="remote-local-only-note">Da remoto controlli tutto ' +
           'il resto come in locale. Restano disponibili solo dalla ' +
           'dashboard in rete di casa: configurazione Wi-Fi, assegnazione ' +
-          'pin sonde/valvole, riavvio ESP32, aggiornamento firmware e ' +
-          'token GitHub, credenziali EMQX dell\'ESP32.</p>';
+          'pin sonde/valvole, riavvio ESP32, token GitHub e ' +
+          'credenziali EMQX dell\'ESP32. Controllo e installazione ' +
+          'degli aggiornamenti firmware sono invece disponibili qui ' +
+          'sotto, nella card dedicata.</p>';
         firstHidden.parentNode.insertBefore(note, firstHidden);
+      }
+    }
+
+
+    // Card firmware visibile da remoto, ma token mai modificabile:
+    // nascondi spiegazione, campo e Salva Token; lascia versione,
+    // ultima release, stato token (solo impostato si/no), esito e i
+    // pulsanti Controlla/Aggiorna. Nota esplicita per Gian.
+    function prepareRemoteFirmwareCard() {
+      ['gh-token-help', 'gh-token-field', 'btn-save-github-token']
+        .forEach(function (id) {
+          var node = el(id);
+          if (node) node.style.display = 'none';
+        });
+      var status = el('upd-status');
+      if (status && status.parentNode && !el('remote-firmware-note')) {
+        var note = document.createElement('p');
+        note.id = 'remote-firmware-note';
+        note.className = 'remote-local-only-note';
+        note.style.marginTop = '10px';
+        note.innerText = '🔒 Il token GitHub si imposta o si rimuove solo ' +
+          'dalla dashboard locale, in rete di casa: da remoto puoi ' +
+          'controllare e installare gli aggiornamenti usando il token ' +
+          'gia\' salvato sull\'ESP32.';
+        status.parentNode.insertBefore(note, status);
       }
     }
 
@@ -2261,6 +2425,10 @@
       btn.innerText = '🔐 Esci';
       btn.addEventListener('click', function () {
         transport.loggedOut = true;
+        transport.updatePending = null;
+        transport.updateNotice = '';
+        transport.updateNoticeUntil = 0;
+        setUpdateButtonsDisabled(false);
         stopClient();
         transport.espOnline = null;
         transport.lastStateAt = 0;
@@ -2277,6 +2445,7 @@
 
     function initRemoteUi() {
       hideLocalOnlyCards();
+      prepareRemoteFirmwareCard();
       addLogoutButton();
       var saved = loadSavedCredentials();
       if (saved) {
@@ -4039,8 +4208,8 @@
     }
 
     function doFirmwareUpdate() {
-      if (confirm("Aggiornare il firmware dalla release GitHub?\n\nTutte le uscite (valvole e pompe) verranno spente, l'ESP32 scaricherà il nuovo firmware e si riavvierà da solo.\nNon togliere l'alimentazione durante l'aggiornamento.")) {
-        document.getElementById('upd-status').innerText = 'Download e installazione in corso: la dashboard si fermerà qualche minuto, poi l\'ESP32 si riavvia...';
+      if (confirm("Aggiornare il firmware dalla release GitHub?\n\nTutte le uscite (valvole e pompe) verranno spente, l'ESP32 scaricherà il nuovo firmware e si riavvierà da solo.\nQuesta pagina si scollegherà temporaneamente e si ricollegherà da sola quando l'ESP32 torna online.\nNon togliere l'alimentazione durante l'aggiornamento.")) {
+        document.getElementById('upd-status').innerText = 'Download e installazione in corso: uscite spente, ESP32 in riavvio a fine aggiornamento; questa pagina si scollega temporaneamente e si ricollega da sola. Attendi la nuova versione...';
         sendCommand({ action: "do_update" });
       }
     }
