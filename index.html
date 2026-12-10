@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login EMQX + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: 8110fb1cde39bc382aa449980ac005968780ca9afdb644bb6aea325cb0ae9f82
+     sha256 sorgente locale: 223d6a920b7f448353396763a45552388a81acc540c41946841e3ef9732f4a2c
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -1031,119 +1031,52 @@
     <div id="tab-programmazione" class="tab-pane">
       <div class="card" style="margin-bottom: 20px;">
         <div class="card-header">
-          <span class="card-title">⏱️ Programmazione Nebulizzazione dei Vasi / Valvole</span>
-          <button class="btn btn-outline" onclick="applyGlobalTimingModal()">⚙️ Applica Tempi a Tutti i Vasi</button>
+          <span class="card-title">⏱️ Programmazione Nebulizzazione</span>
+          <span id="mist-status-pill" class="indicator-pill" style="background: rgba(56, 189, 248, 0.15); color: #38bdf8;">In attesa dati…</span>
         </div>
-        <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 20px;">
-          Configura la durata dell'irrorazione e l'intervallo di pausa per ciascuna valvola/vaso.
+        <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 16px;">
+          Una sola programmazione per tutti i vasi: i 4 relè in automatico sono
+          <b>sempre sincronizzati</b> (stesso inizio spruzzo, stessa durata, stessa pausa)
+          e i tempi seguono la fascia <b>giorno / notte</b>. Un vaso escluso con il suo
+          interruttore resta fuori senza rompere la sincronia degli altri.
+          Al salvataggio il ciclo riparte in pausa con i nuovi tempi.
         </p>
-
-        <!-- CONTROLLO SINCRONIZZAZIONE TUTTE LE VALVOLE -->
-        <div class="card" style="background: rgba(15, 23, 42, 0.7); border: 1px solid var(--accent-cyan); margin-bottom: 20px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
-            <div style="display: flex; align-items: center; gap: 12px;">
-              <span style="font-size: 1.8rem;">🔗</span>
-              <div>
-                <h3 style="margin: 0; font-size: 1.05rem; color: var(--accent-cyan);">Sincronizza Tutte le Valvole</h3>
-                <small style="color: var(--text-muted);">Unifica i tempi di spruzzo/pausa e avvia i cicli contemporaneamente su tutti i vasi.</small>
-              </div>
-            </div>
-            <div style="display: flex; align-items: center; gap: 10px;">
-              <span id="sync-valves-pill" class="indicator-pill warning">Indipendenti</span>
-              <label class="switch">
-                <input type="checkbox" id="sync-valves-switch" onchange="toggleSyncValves(this.checked)">
-                <span class="slider"></span>
-              </label>
-            </div>
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
+          <span id="dn-time-badge" class="indicator-pill" style="background: rgba(56, 189, 248, 0.15); color: #38bdf8;">Ora: --:--</span>
+          <span id="mist-next-spray" style="color: var(--text-muted); font-size: 0.9rem;">Prossimo spruzzo comune: --</span>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px;">
+          <div style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.3); border-radius: 10px; padding: 12px;">
+            <div style="font-weight: 700; color: #fbbf24; margin-bottom: 8px;">&#x2600;&#xFE0F; FASCIA GIORNO</div>
+            <div class="form-group"><label>Ora Inizio (0-23):</label><input type="number" id="dn-day-hr" class="form-input" min="0" max="23" value="7"></div>
+            <div class="form-group"><label>Spruzzo ON (secondi):</label><input type="number" id="dn-day-sp" class="form-input" min="1" max="3600" value="4"></div>
+            <div class="form-group" style="margin-bottom:0;"><label>Pausa OFF (secondi, 300=5m):</label><input type="number" id="dn-day-pa" class="form-input" min="5" max="86400" value="300"></div>
           </div>
-
-          <div id="sync-controls-panel" style="margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--card-border); display: none;">
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; align-items: flex-end;">
-              <div class="form-group" style="margin-bottom: 0;">
-                <label>⏱️ Durata Spruzzo Comune (s):</label>
-                <input type="number" id="sync-spray-val" class="form-input" min="1" max="600" value="15">
-              </div>
-              <div class="form-group" style="margin-bottom: 0;">
-                <label>⏳ Intervallo Pausa Comune (s):</label>
-                <input type="number" id="sync-pause-val" class="form-input" min="5" max="86400" value="180">
-              </div>
-              <div>
-                <button class="btn btn-primary" style="width: 100%;" onclick="applySyncValvesTiming()">
-                  🔄 Sincronizza e Avvia Ciclo Insieme
-                </button>
-              </div>
-            </div>
+          <div style="background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.3); border-radius: 10px; padding: 12px;">
+            <div style="font-weight: 700; color: #60a5fa; margin-bottom: 8px;">&#x1F319; FASCIA NOTTE</div>
+            <div class="form-group"><label>Ora Inizio (0-23):</label><input type="number" id="dn-night-hr" class="form-input" min="0" max="23" value="21"></div>
+            <div class="form-group"><label>Spruzzo ON (secondi):</label><input type="number" id="dn-night-sp" class="form-input" min="1" max="3600" value="4"></div>
+            <div class="form-group" style="margin-bottom:0;"><label>Pausa OFF (secondi, 600=10m):</label><input type="number" id="dn-night-pa" class="form-input" min="5" max="86400" value="600"></div>
           </div>
         </div>
-
-        <!-- PROGRAMMAZIONE GIORNO / NOTTE -->
-        <div class="card" style="background: rgba(15, 23, 42, 0.7); border: 1px solid var(--accent-amber); margin-bottom: 20px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 14px;">
-            <div style="display: flex; align-items: center; gap: 12px;">
-              <span style="font-size: 1.8rem;">&#x2600;&#xFE0F;&#x1F319;</span>
-              <div>
-                <h3 style="margin: 0; font-size: 1.05rem; color: var(--accent-amber);">Programmazione Giorno / Notte (Elettrovalvole)</h3>
-                <small style="color: var(--text-muted);">Adatta automaticamente spruzzo e pausa in base all'ora del giorno (es. Giorno 4s / 300s, Notte 4s / 600s).</small>
-              </div>
-            </div>
-            <div style="display: flex; align-items: center; gap: 10px;">
-              <span id="dn-time-badge" class="indicator-pill" style="background: rgba(56, 189, 248, 0.15); color: #38bdf8;">Ora: --:--</span>
-              <label class="switch">
-                <input type="checkbox" id="dn-enabled-switch" onchange="saveDayNightConfig()">
-                <span class="slider"></span>
-              </label>
-            </div>
-          </div>
-
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px;">
-            <div style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.3); border-radius: 10px; padding: 12px;">
-              <div style="font-weight: 700; color: #fbbf24; margin-bottom: 8px;">&#x2600;&#xFE0F; FASCIA GIORNO</div>
-              <div class="form-group"><label>Ora Inizio (0-23):</label><input type="number" id="dn-day-hr" class="form-input" min="0" max="23" value="7"></div>
-              <div class="form-group"><label>Spruzzo ON (secondi):</label><input type="number" id="dn-day-sp" class="form-input" min="1" max="600" value="4"></div>
-              <div class="form-group" style="margin-bottom:0;"><label>Pausa OFF (secondi, 300=5m):</label><input type="number" id="dn-day-pa" class="form-input" min="5" max="86400" value="300"></div>
-            </div>
-            <div style="background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.3); border-radius: 10px; padding: 12px;">
-              <div style="font-weight: 700; color: #60a5fa; margin-bottom: 8px;">&#x1F319; FASCIA NOTTE</div>
-              <div class="form-group"><label>Ora Inizio (0-23):</label><input type="number" id="dn-night-hr" class="form-input" min="0" max="23" value="21"></div>
-              <div class="form-group"><label>Spruzzo ON (secondi):</label><input type="number" id="dn-night-sp" class="form-input" min="1" max="600" value="4"></div>
-              <div class="form-group" style="margin-bottom:0;"><label>Pausa OFF (secondi, 600=10m):</label><input type="number" id="dn-night-pa" class="form-input" min="5" max="86400" value="600"></div>
-            </div>
-          </div>
-
-          <div style="margin-top: 14px;">
-            <button class="btn btn-primary" style="width: 100%;" onclick="saveDayNightConfig(true)">&#x1F4BE; Salva Programmazione Giorno / Notte</button>
-          </div>
+        <div style="margin-top: 14px;">
+          <button class="btn btn-primary" style="width: 100%;" onclick="saveMistSchedule()">&#x1F4BE; Salva Programmazione Nebulizzazione</button>
         </div>
-        <div class="pots-grid" id="prog-valves-grid">
-          <div class="card" style="background: rgba(15, 23, 42, 0.6);" id="prog-card-1">
-            <div class="card-header"><span class="card-title">🪴 Pomodori</span><div style="display:flex;align-items:center;gap:8px;"><span class="pot-valve-badge" id="prog-pin-1" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24;">GPIO 25</span><label class="switch"><input type="checkbox" id="prog-auto-1" checked onchange="togglePotAuto(1, this.checked)"><span class="slider"></span></label></div></div>
-            <div class="form-group"><label>Nome Vaso / Coltura</label><input type="text" id="prog-name-1" class="form-input" value="Pomodori"></div>
-            <div class="form-group"><label>Durata Spruzzo (Secondi)</label><input type="number" id="prog-spray-1" class="form-input" min="1" max="600" value="15"></div>
-            <div class="form-group"><label>Intervallo Pausa (Secondi)</label><input type="number" id="prog-pause-1" class="form-input" min="5" max="86400" value="180"></div>
-            <button class="btn btn-primary" style="width: 100%;" onclick="savePotFromProg(1)">💾 Salva Programmazione</button>
-          </div>
-          <div class="card" style="background: rgba(15, 23, 42, 0.6);" id="prog-card-2">
-            <div class="card-header"><span class="card-title">🪴 Peperoncini</span><div style="display:flex;align-items:center;gap:8px;"><span class="pot-valve-badge" id="prog-pin-2" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24;">GPIO 26</span><label class="switch"><input type="checkbox" id="prog-auto-2" checked onchange="togglePotAuto(2, this.checked)"><span class="slider"></span></label></div></div>
-            <div class="form-group"><label>Nome Vaso / Coltura</label><input type="text" id="prog-name-2" class="form-input" value="Peperoncini"></div>
-            <div class="form-group"><label>Durata Spruzzo (Secondi)</label><input type="number" id="prog-spray-2" class="form-input" min="1" max="600" value="15"></div>
-            <div class="form-group"><label>Intervallo Pausa (Secondi)</label><input type="number" id="prog-pause-2" class="form-input" min="5" max="86400" value="180"></div>
-            <button class="btn btn-primary" style="width: 100%;" onclick="savePotFromProg(2)">💾 Salva Programmazione</button>
-          </div>
-          <div class="card" style="background: rgba(15, 23, 42, 0.6);" id="prog-card-3">
-            <div class="card-header"><span class="card-title">🪴 Lattuga</span><div style="display:flex;align-items:center;gap:8px;"><span class="pot-valve-badge" id="prog-pin-3" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24;">GPIO 27</span><label class="switch"><input type="checkbox" id="prog-auto-3" checked onchange="togglePotAuto(3, this.checked)"><span class="slider"></span></label></div></div>
-            <div class="form-group"><label>Nome Vaso / Coltura</label><input type="text" id="prog-name-3" class="form-input" value="Lattuga"></div>
-            <div class="form-group"><label>Durata Spruzzo (Secondi)</label><input type="number" id="prog-spray-3" class="form-input" min="1" max="600" value="20"></div>
-            <div class="form-group"><label>Intervallo Pausa (Secondi)</label><input type="number" id="prog-pause-3" class="form-input" min="5" max="86400" value="240"></div>
-            <button class="btn btn-primary" style="width: 100%;" onclick="savePotFromProg(3)">💾 Salva Programmazione</button>
-          </div>
-          <div class="card" style="background: rgba(15, 23, 42, 0.6);" id="prog-card-4">
-            <div class="card-header"><span class="card-title">🪴 Aromatica</span><div style="display:flex;align-items:center;gap:8px;"><span class="pot-valve-badge" id="prog-pin-4" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24;">GPIO 14</span><label class="switch"><input type="checkbox" id="prog-auto-4" onchange="togglePotAuto(4, this.checked)"><span class="slider"></span></label></div></div>
-            <div class="form-group"><label>Nome Vaso / Coltura</label><input type="text" id="prog-name-4" class="form-input" value="Aromatica"></div>
-            <div class="form-group"><label>Durata Spruzzo (Secondi)</label><input type="number" id="prog-spray-4" class="form-input" min="1" max="600" value="15"></div>
-            <div class="form-group"><label>Intervallo Pausa (Secondi)</label><input type="number" id="prog-pause-4" class="form-input" min="5" max="86400" value="180"></div>
-            <button class="btn btn-primary" style="width: 100%;" onclick="savePotFromProg(4)">💾 Salva Programmazione</button>
-          </div>
+        <p style="color: var(--text-muted); font-size: 0.82rem; margin-top: 12px;">
+          Se la fascia cambia a metà ciclo, la fase in corso finisce con la durata
+          già iniziata e i nuovi tempi valgono dalla fase successiva.
+        </p>
+      </div>
+      <div class="card" style="margin-bottom: 20px;">
+        <div class="card-header">
+          <span class="card-title">🪴 Vasi nel ciclo comune</span>
         </div>
+        <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 16px;">
+          Per ogni vaso puoi cambiare nome e includerlo o escluderlo dal ciclo
+          automatico sincronizzato. Tempi individuali non esistono più: valgono
+          solo le fasce qui sopra. Test e comando manuale restano in scheda Impianto.
+        </p>
+        <div class="pots-grid" id="prog-valves-grid"></div>
       </div>
       <div class="card" id="prog-pump-mix-card" style="margin-bottom: 20px; display: none;">
         <div class="card-header">
@@ -1654,20 +1587,14 @@
             <div class="form-group">
               <label>Modalità di Controllo:</label>
               <select id="new-valve-auto" class="form-input">
-                <option value="true">Ciclo Aeroponico (Spruzzo / Pausa Automatico)</option>
+                <option value="true">Automatico sincronizzato (ciclo comune giorno/notte)</option>
                 <option value="false">Controllo Manuale ON/OFF (es. Pompa ausiliaria)</option>
               </select>
             </div>
-            <div style="display: flex; gap: 8px; margin-bottom: 12px;">
-              <div class="form-group" style="flex: 1; margin-bottom: 0;">
-                <label>Spruzzo (s):</label>
-                <input type="number" id="new-valve-spray" class="form-input" value="15" min="1" max="600">
-              </div>
-              <div class="form-group" style="flex: 1; margin-bottom: 0;">
-                <label>Pausa (s):</label>
-                <input type="number" id="new-valve-pause" class="form-input" value="180" min="10" max="86400">
-              </div>
-            </div>
+            <p style="color: var(--text-muted); font-size: 0.82rem; margin-bottom: 12px;">
+              In automatico la nuova valvola entra nel ciclo comune sincronizzato
+              giorno/notte (niente tempi individuali).
+            </p>
             <button class="btn btn-primary" style="width: 100%;" onclick="addNewExtraValve()">➕ Aggiungi Questa Valvola</button>
           </div>
         </div>
@@ -1868,7 +1795,10 @@
         <p style="color: var(--text-muted); font-size: 0.8rem; margin-bottom: 12px;">
           Ciclo: accensione → assestamento → misura EC → spegnimento → pausa pH →
           attesa impostata → prossima accensione. Al salvataggio con funzione attiva
-          la prima misura parte subito.
+          la prima misura parte subito. La misura è a <b>stabilità verificata</b>:
+          dopo l'assestamento campiona 1 volta al secondo finché le ultime 3 letture
+          stanno entro max(20 µS/cm, 2%) e usa la mediana (tetto +25 s: se non si
+          stabilizza l'esito è segnalato qui sopra e la calibrazione EC viene rifiutata).
         </p>
         <button class="btn btn-primary" onclick="saveEcPowerConfig()">💾 Salva accensione EC</button>
         <div id="ec-power-status" style="font-size: 0.82rem; color: var(--text-muted); margin-top: 8px;"></div>
@@ -2639,7 +2569,8 @@
     let ecPowerState = { enabled: false, activeHigh: false, pin: 26, intervalSec: 60,
                          settleSec: 5, phPauseSec: 10, on: false,
                          state: 'disabled', nextSec: 0, held: false,
-                         ageSec: null };
+                         ageSec: null, stability: 'none',
+                         stabilitySpreadUs: null, stabilitySamples: 0 };
     let ecPowerDirty = false;
     const EC_POWER_SAFE_PINS = [13, 16, 17, 21, 22, 23, 26];
     const EC_POWER_STATE_LABELS = {
@@ -3269,7 +3200,12 @@
           held: data.ec_held === true,
           ageSec: (data.ec_age_sec === undefined || data.ec_age_sec === null ||
                    !isFinite(Number(data.ec_age_sec)) || Number(data.ec_age_sec) < 0)
-            ? null : Math.round(Number(data.ec_age_sec))
+            ? null : Math.round(Number(data.ec_age_sec)),
+          stability: data.ec_stability || 'none',
+          stabilitySpreadUs: (data.ec_stability_spread_us === undefined ||
+                              !isFinite(Number(data.ec_stability_spread_us)))
+            ? null : Math.round(Number(data.ec_stability_spread_us)),
+          stabilitySamples: Math.round(numOr(data.ec_stability_samples, 0))
         };
         if (!ecPowerDirty) {
           const setEcIfIdle = (id, val) => {
@@ -3285,6 +3221,14 @@
           setEcIfIdle('ec-power-ph-pause', ecPowerState.phPauseSec);
         }
         const phaseLabel = EC_POWER_STATE_LABELS[ecPowerState.state] || ecPowerState.state;
+        const stabLabels = { sampling: '⏳ verifica stabilità EC…',
+          stable: '✅ ultima misura EC stabile', unstable: '⚠️ ultima misura EC NON stabilizzata',
+          fault: '❌ ultima misura EC guasta' };
+        const stabText = stabLabels[ecPowerState.stability]
+          ? ' · ' + stabLabels[ecPowerState.stability] +
+            (ecPowerState.stabilitySamples > 0 ? ' (' + ecPowerState.stabilitySamples + ' campioni' +
+              (ecPowerState.stabilitySpreadUs !== null ? ', spread ' + ecPowerState.stabilitySpreadUs + ' µS/cm' : '') + ')' : '')
+          : '';
         const liveEl = document.getElementById('ec-power-live');
         if (liveEl) {
           liveEl.innerText = !ecPowerState.enabled
@@ -3293,7 +3237,8 @@
                (ecPowerState.nextSec > 0
                  ? ' · prossima misura tra ' + ecPowerState.nextSec + ' s' : '') +
                (ecPowerState.ageSec !== null
-                 ? ' · ultima misura EC ' + ecPowerState.ageSec + ' s fa' : ''));
+                 ? ' · ultima misura EC ' + ecPowerState.ageSec + ' s fa' : '') +
+               stabText);
         }
         const ecPowerPill = document.getElementById('ec-power-pill');
         if (ecPowerPill) {
@@ -3411,12 +3356,14 @@
           } else if (ecPowerState.held) {
             // Ultima misura vera tenuta tra le finestre EC: attenuata,
             // nessun nuovo allarme soglia su un valore non rimisurato.
-            ecPill.innerText = ecPowerState.state === 'settling'
+            ecPill.innerText = (ecPowerState.state === 'settling'
               ? "⏸ Valore tenuto: assestamento sonda EC"
               : ecPowerState.state === 'waiting_pump'
                 ? "⏸ Valore tenuto: in attesa pompa di miscelazione"
                 : "⏸ Valore tenuto: prossima misura tra " +
-                  ecPowerState.nextSec + " s";
+                  ecPowerState.nextSec + " s") +
+              (ecPowerState.stability === 'unstable'
+                ? " · ⚠️ ultima misura non stabilizzata" : "");
             ecPill.className = "indicator-pill warning";
           } else if (data.ec_ok === false) {
             if (ecDisplayEl) ecDisplayEl.innerText = '--';
@@ -3583,27 +3530,6 @@
         }
       }
 
-      if (data.valves_synced !== undefined) {
-        const sw = document.getElementById('sync-valves-switch');
-        const panel = document.getElementById('sync-controls-panel');
-        const pill = document.getElementById('sync-valves-pill');
-        if (sw && document.activeElement !== sw) sw.checked = !!data.valves_synced;
-        if (panel) panel.style.display = data.valves_synced ? 'block' : 'none';
-        if (pill) {
-          if (data.valves_synced) {
-            pill.innerText = "Sincronizzate 🔗";
-            pill.className = "indicator-pill";
-            pill.style.background = "rgba(6, 182, 212, 0.2)";
-            pill.style.color = "#38bdf8";
-          } else {
-            pill.innerText = "Indipendenti";
-            pill.className = "indicator-pill warning";
-            pill.style.background = "";
-            pill.style.color = "";
-          }
-        }
-      }
-
       if (data.pots && Array.isArray(data.pots)) {
         currentPots = data.pots;
         renderDashboardSummary(data.pots);
@@ -3611,12 +3537,10 @@
       }
 
       if (data.dn_en !== undefined) {
-        var dnSw = document.getElementById('dn-enabled-switch');
-        if (dnSw) dnSw.checked = !!data.dn_en;
         var dnBadge = document.getElementById('dn-time-badge');
         if (dnBadge) {
           var tStr = data.cur_time || '--:--';
-          dnBadge.innerText = (data.is_day ? 'Giorno ' : 'Notte ') + tStr;
+          dnBadge.innerText = (data.is_day ? '☀️ Giorno ' : '🌙 Notte ') + tStr;
         }
         var dHr = document.getElementById('dn-day-hr'); if (dHr && document.activeElement !== dHr) dHr.value = data.dn_d_hr;
         var nHr = document.getElementById('dn-night-hr'); if (nHr && document.activeElement !== nHr) nHr.value = data.dn_n_hr;
@@ -3624,6 +3548,24 @@
         var dPa = document.getElementById('dn-day-pa'); if (dPa && document.activeElement !== dPa) dPa.value = data.dn_d_pa;
         var nSp = document.getElementById('dn-night-sp'); if (nSp && document.activeElement !== nSp) nSp.value = data.dn_n_sp;
         var nPa = document.getElementById('dn-night-pa'); if (nPa && document.activeElement !== nPa) nPa.value = data.dn_n_pa;
+      }
+      if (data.mist_phase !== undefined) {
+        var mistPill = document.getElementById('mist-status-pill');
+        var mistNext = document.getElementById('mist-next-spray');
+        var rem = Number(data.mist_remaining_sec) || 0;
+        var remStr = Math.floor(rem / 60) + ':' + String(rem % 60).padStart(2, '0');
+        if (mistPill) {
+          mistPill.innerText = (data.mist_phase === 'SPRAY')
+            ? '💧 Spruzzo comune in corso (' + remStr + ')'
+            : '⏳ Pausa comune (' + remStr + ')';
+        }
+        if (mistNext) {
+          mistNext.innerText = (data.mist_phase === 'SPRAY')
+            ? 'Tutti i vasi in automatico stanno nebulizzando insieme'
+            : 'Prossimo spruzzo comune tra ' + remStr +
+              ' • fascia ' + (data.mist_is_day ? 'giorno' : 'notte') +
+              ' ' + data.mist_spray_sec + 's / ' + data.mist_pause_sec + 's';
+        }
       }
       if (data.uptime) document.getElementById('uptime-display').innerText = data.uptime;
       if (data.ip) {
@@ -3708,7 +3650,7 @@
               <div class="pot-countdown">${timerText}</div>
             </div>
             <div style="font-size: 0.8rem; color: var(--text-muted); display: flex; justify-content: space-between;">
-              <span>Ciclo: <b>${escapeHtml(p.spraySec)}s / ${escapeHtml(p.pauseSec)}s</b></span>
+              <span>${isPump ? 'Ciclo pompa' : 'Ciclo comune'}: <b>${escapeHtml(p.spraySec)}s / ${escapeHtml(p.pauseSec)}s</b></span>
               <span>Auto: <b>${p.auto ? 'ON' : 'OFF'}</b></span>
             </div>
           </div>
@@ -3902,8 +3844,22 @@
         else if (name.toLowerCase().indexOf('risalit') >= 0) icon = '⬆️';
         else if (isPump) icon = '⚡';
 
-        let sprayLabel = isPump ? 'Durata Accensione (Secondi)' : 'Durata Spruzzo (Secondi)';
-        let pauseLabel = isPump ? 'Intervallo Pausa Ciclo (Secondi)' : 'Intervallo Pausa (Secondi)';
+        let sprayLabel = 'Durata Accensione (Secondi)';
+        let pauseLabel = 'Intervallo Pausa Ciclo (Secondi)';
+        // Vasi/valvole non-pompa: niente tempi individuali (v1.4.0),
+        // solo nome + inclusione nel ciclo comune sincronizzato.
+        let timingHtml = isPump ? `
+            <div class="form-group">
+              <label>${sprayLabel}</label>
+              <input type="number" id="prog-spray-${potIdx}" class="form-input" min="1" max="3600" value="${p.spraySec || 15}">
+            </div>
+            <div class="form-group">
+              <label>${pauseLabel}</label>
+              <input type="number" id="prog-pause-${potIdx}" class="form-input" min="5" max="86400" value="${p.pauseSec || 180}">
+            </div>` : `
+            <p style="color: var(--text-muted); font-size: 0.85rem;">
+              ${p.auto ? '🔗 Nel ciclo comune sincronizzato giorno/notte' : '⏸ Escluso dal ciclo automatico'}
+            </p>`;
 
         const cardHtml = `
           <div class="card" style="background: rgba(15, 23, 42, 0.6);" id="prog-card-${potIdx}">
@@ -3921,15 +3877,8 @@
               <label>Nome / Funzione</label>
               <input type="text" id="prog-name-${potIdx}" class="form-input" value="${escapeHtml(name)}">
             </div>
-            <div class="form-group">
-              <label>${sprayLabel}</label>
-              <input type="number" id="prog-spray-${potIdx}" class="form-input" min="1" max="3600" value="${p.spraySec || 15}">
-            </div>
-            <div class="form-group">
-              <label>${pauseLabel}</label>
-              <input type="number" id="prog-pause-${potIdx}" class="form-input" min="5" max="86400" value="${p.pauseSec || 180}">
-            </div>
-            <button class="btn btn-primary" style="width: 100%;" onclick="savePotFromProg(${potIdx})">💾 Salva Programmazione</button>
+            ${timingHtml}
+            <button class="btn btn-primary" style="width: 100%;" onclick="savePotFromProg(${potIdx})">💾 Salva ${isPump ? 'Programmazione Pompa' : 'Nome'}</button>
           </div>
         `;
         if (name.toLowerCase().indexOf('miscel') >= 0) {
@@ -3994,7 +3943,7 @@
                 <div>
                   <div style="font-weight: 700; font-size: 0.95rem;">${escapeHtml(p.name || 'Canale ' + potIdx)}</div>
                   <div style="font-size: 0.78rem; color: var(--text-muted);">
-                    Canale #${potIdx} • <span style="background: rgba(245, 158, 11, 0.2); color: #fbbf24; padding: 2px 6px; border-radius: 6px; font-weight: 700;">GPIO ${escapeHtml(currentPin)}</span> • ${p.auto ? 'Ciclo Automatico (' + escapeHtml(p.spraySec) + 's/' + escapeHtml(p.pauseSec) + 's)' : 'Manuale ON/OFF'}
+                    Canale #${potIdx} • <span style="background: rgba(245, 158, 11, 0.2); color: #fbbf24; padding: 2px 6px; border-radius: 6px; font-weight: 700;">GPIO ${escapeHtml(currentPin)}</span> • ${p.auto ? (isPump ? 'Ciclo Automatico Pompa (' + escapeHtml(p.spraySec) + 's/' + escapeHtml(p.pauseSec) + 's)' : 'Ciclo comune sincronizzato') : 'Manuale ON/OFF'}
                   </div>
                 </div>
               </div>
@@ -4053,8 +4002,6 @@
       const name = document.getElementById('new-valve-name').value.trim();
       const pin = parseInt(document.getElementById('new-valve-pin').value, 10);
       const isAuto = document.getElementById('new-valve-auto').value === 'true';
-      const spray = parseInt(document.getElementById('new-valve-spray').value, 10) || 15;
-      const pause = parseInt(document.getElementById('new-valve-pause').value, 10) || 180;
 
       if (!name) {
         alert("Inserisci un nome o funzione per la nuova valvola/relè!");
@@ -4065,9 +4012,7 @@
         action: "add_extra_valve",
         name: name,
         pin: pin,
-        auto: isAuto,
-        spraySec: spray,
-        pauseSec: pause
+        auto: isAuto
       });
 
       document.getElementById('new-valve-name').value = '';
@@ -4102,38 +4047,21 @@
     }
 
     function savePotFromProg(potIndex) {
-      const spray = parseInt(document.getElementById(`prog-spray-${potIndex}`).value, 10);
-      const pause = parseInt(document.getElementById(`prog-pause-${potIndex}`).value, 10);
       const name = document.getElementById(`prog-name-${potIndex}`).value;
-      sendCommand({ action: "set_pot_config", pot: potIndex, spraySec: spray, pauseSec: pause, name: name });
-      alert(`Configurazione Vaso ${potIndex} salvata!`);
-    }
-
-    function toggleSyncValves(enabled) {
-      const sp = parseInt(document.getElementById('sync-spray-val').value, 10) || 15;
-      const pa = parseInt(document.getElementById('sync-pause-val').value, 10) || 180;
-      sendCommand({ action: "set_valves_sync", enabled: enabled, spraySec: sp, pauseSec: pa });
-      const panel = document.getElementById('sync-controls-panel');
-      if (panel) panel.style.display = enabled ? 'block' : 'none';
-    }
-
-    function applySyncValvesTiming() {
-      const sp = parseInt(document.getElementById('sync-spray-val').value, 10) || 15;
-      const pa = parseInt(document.getElementById('sync-pause-val').value, 10) || 180;
-      sendCommand({ action: "set_valves_sync", enabled: true, spraySec: sp, pauseSec: pa });
-      alert(`Tutte le valvole sono state sincronizzate!\nSpruzzo: ${sp}s | Pausa: ${pa}s\nI cicli ripartono in sincrono.`);
-    }
-
-    function applyGlobalTimingModal() {
-      const spray = prompt("Durata SPRUZZO per TUTTI i vasi (in secondi):", "15");
-      if (spray === null) return;
-      const pause = prompt("Durata PAUSA per TUTTI i vasi (in secondi, es. 180 = 3 min):", "180");
-      if (pause === null) return;
-      const spVal = parseInt(spray, 10);
-      const paVal = parseInt(pause, 10);
-      const count = currentPots.length || 4;
-      for (let i = 1; i <= count; i++) sendCommand({ action: "set_pot_timing", pot: i, spraySec: spVal, pauseSec: paVal });
-      alert(`Tempi applicati a tutti i ${count} vasi!\nSpruzzo: ${spVal}s | Pausa: ${paVal}s`);
+      const sprayEl = document.getElementById(`prog-spray-${potIndex}`);
+      const pauseEl = document.getElementById(`prog-pause-${potIndex}`);
+      if (sprayEl && pauseEl) {
+        // Solo pompe: tempi individuali propri.
+        sendCommand({ action: "set_pot_config", pot: potIndex,
+                      spraySec: parseInt(sprayEl.value, 10),
+                      pauseSec: parseInt(pauseEl.value, 10), name: name });
+        alert(`Programmazione pompa ${potIndex} salvata!`);
+      } else {
+        // Vasi: solo nome. I tempi sono quelli comuni giorno/notte e
+        // non vengono inviati, cosi' non si ricrea il vecchio conflitto.
+        sendCommand({ action: "set_pot_config", pot: potIndex, name: name });
+        alert(`Nome vaso ${potIndex} salvato! I tempi restano quelli comuni giorno/notte.`);
+      }
     }
 
     const phVoltageDirty = { v7: false, v4: false, v10: false };
@@ -4352,17 +4280,28 @@
       }
     }
 
-    function saveDayNightConfig(showAlert) {
-      var en = document.getElementById('dn-enabled-switch').checked;
-      var dHr = parseInt(document.getElementById('dn-day-hr').value, 10) || 7;
-      var nHr = parseInt(document.getElementById('dn-night-hr').value, 10) || 21;
-      var dSp = parseInt(document.getElementById('dn-day-sp').value, 10) || 4;
-      var dPa = parseInt(document.getElementById('dn-day-pa').value, 10) || 300;
-      var nSp = parseInt(document.getElementById('dn-night-sp').value, 10) || 4;
-      var nPa = parseInt(document.getElementById('dn-night-pa').value, 10) || 600;
+    function saveMistSchedule() {
+      var dHr = parseInt(document.getElementById('dn-day-hr').value, 10);
+      var nHr = parseInt(document.getElementById('dn-night-hr').value, 10);
+      var dSp = parseInt(document.getElementById('dn-day-sp').value, 10);
+      var dPa = parseInt(document.getElementById('dn-day-pa').value, 10);
+      var nSp = parseInt(document.getElementById('dn-night-sp').value, 10);
+      var nPa = parseInt(document.getElementById('dn-night-pa').value, 10);
+      if (![dHr, nHr, dSp, dPa, nSp, nPa].every(isFinite)) {
+        alert('Inserisci valori numerici validi per entrambe le fasce.');
+        return;
+      }
+      if (dHr < 0 || dHr > 23 || nHr < 0 || nHr > 23 || dHr === nHr) {
+        alert('Le ore di inizio giorno e notte devono essere diverse (0-23).');
+        return;
+      }
+      if (dSp < 1 || dSp > 3600 || nSp < 1 || nSp > 3600 ||
+          dPa < 5 || dPa > 86400 || nPa < 5 || nPa > 86400) {
+        alert('Spruzzo 1-3600 s, pausa 5-86400 s per entrambe le fasce.');
+        return;
+      }
       sendCommand({
-        action: 'save_day_night',
-        enabled: en,
+        action: 'save_mist_schedule',
         dayHour: dHr,
         nightHour: nHr,
         daySpray: dSp,
@@ -4370,7 +4309,7 @@
         nightSpray: nSp,
         nightPause: nPa
       });
-      if (showAlert) alert('Programmazione Giorno/Notte salvata!');
+      alert('Programmazione nebulizzazione salvata!\nIl ciclo riparte in pausa: prossimo spruzzo comune al countdown in alto.');
     }
     function saveThresholds() {
       const tMax = parseFloat(document.getElementById('cfg-temp-max').value);
