@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Aeroponica — Dashboard Remota</title>
+<!-- Dashboard remota autonoma: si collega a EMQX Cloud via MQTT over
+     WebSocket (WSS 8084, path /mqtt). Nessuna credenziale nel file:
+     utente/password li inserisce l'utente e restano solo nel
+     localStorage di questo browser. La pagina puo' stare su un hosting
+     statico qualsiasi: senza credenziali EMQX non mostra ne' comanda nulla. -->
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<style>
+  :root {
+    --bg-color: #0b111e;
+    --card-bg: rgba(22, 32, 51, 0.85);
+    --card-border: rgba(45, 62, 94, 0.6);
+    --text-main: #f1f5f9;
+    --text-muted: #94a3b8;
+    --accent-green: #10b981;
+    --accent-cyan: #06b6d4;
+    --accent-blue: #3b82f6;
+    --accent-amber: #f59e0b;
+    --accent-rose: #f43f5e;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg-color); color: var(--text-main);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: 16px; max-width: 720px; margin: 0 auto;
+  }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+  h1 { font-size: 1.25rem; }
+  .pill { padding: 4px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 700; background: rgba(148,163,184,.15); color: var(--text-muted); }
+  .pill.ok { background: rgba(16,185,129,.18); color: #34d399; }
+  .pill.bad { background: rgba(244,63,94,.18); color: #fb7185; }
+  .card { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+  .card-title { font-weight: 700; margin-bottom: 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+  .sensor { background: rgba(11,17,30,.5); border: 1px solid var(--card-border); border-radius: 10px; padding: 12px; text-align: center; }
+  .sensor .label { color: var(--text-muted); font-size: 0.8rem; }
+  .sensor .value { font-size: 1.5rem; font-weight: 800; margin: 4px 0; }
+  .sensor .unit { color: var(--text-muted); font-size: 0.8rem; }
+  .fault { color: #fb7185; font-size: 0.8rem; font-weight: 700; }
+  label { display: block; color: var(--text-muted); font-size: 0.85rem; margin: 12px 0 4px; }
+  input { width: 100%; padding: 11px; border-radius: 9px; border: 1px solid var(--card-border);
+          background: rgba(11,17,30,.6); color: var(--text-main); font-size: 1rem; }
+  .btn { border: 0; border-radius: 9px; padding: 11px 16px; font-weight: 700; cursor: pointer; font-size: 0.95rem; }
+  .btn-primary { background: var(--accent-green); color: #04241a; width: 100%; margin-top: 16px; }
+  .btn-blue { background: var(--accent-blue); color: #fff; }
+  .btn-amber { background: var(--accent-amber); color: #2a1a00; }
+  .btn-rose { background: var(--accent-rose); color: #fff; }
+  .btn-outline { background: transparent; border: 1px solid var(--card-border); color: var(--text-main); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .row .btn { flex: 1; min-width: 130px; }
+  .pot { border-top: 1px solid var(--card-border); padding: 12px 0; }
+  .pot:first-of-type { border-top: 0; }
+  .pot-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .pot-name { font-weight: 700; }
+  .pot-meta { color: var(--text-muted); font-size: 0.82rem; margin: 4px 0 10px; }
+  .pot .row .btn { padding: 9px 10px; font-size: 0.88rem; min-width: 100px; }
+  .muted { color: var(--text-muted); font-size: 0.85rem; }
+  #banner { display: none; border-radius: 10px; padding: 12px; margin-bottom: 14px; font-weight: 600;
+            background: rgba(245,158,11,.15); border: 1px solid rgba(245,158,11,.5); color: #fbbf24; }
+  #login-error { color: #fb7185; margin-top: 10px; font-size: 0.9rem; display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🌱 Aeroponica — Remoto</h1>
+  <span class="pill" id="conn-pill">Non connesso</span>
+</header>
+
+<div id="banner"></div>
+
+<!-- ACCESSO -->
+<div class="card" id="login-card">
+  <div class="card-title">🔐 Accesso EMQX Cloud</div>
+  <p class="muted">Inserisci le credenziali EMQX della dashboard remota. Restano salvate
+     solo in questo browser (localStorage), mai inviate altrove.</p>
+  <label for="login-host">Host EMQX</label>
+  <input id="login-host" type="text" autocomplete="off" value="ba1bcf61.aka.eu-central-1.emqxsl.com">
+  <label for="login-user">Utente</label>
+  <input id="login-user" type="text" autocomplete="username">
+  <label for="login-pass">Password</label>
+  <input id="login-pass" type="password" autocomplete="current-password">
+  <button class="btn btn-primary" id="login-btn" onclick="connectMqtt()">Collegati</button>
+  <div id="login-error"></div>
+</div>
+
+<!-- IMPIANTO -->
+<div id="plant" style="display:none">
+  <div class="card">
+    <div class="card-title">📟 Sensori <span class="muted" id="state-age"></span></div>
+    <div class="grid">
+      <div class="sensor"><div class="label">Temperatura</div><div class="value" id="s-temp">--</div><div class="unit">°C</div><div class="fault" id="s-temp-fault"></div></div>
+      <div class="sensor"><div class="label">pH</div><div class="value" id="s-ph">--</div><div class="unit">pH</div><div class="fault" id="s-ph-fault"></div></div>
+      <div class="sensor"><div class="label">EC</div><div class="value" id="s-ec">--</div><div class="unit">µS/cm</div><div class="fault" id="s-ec-fault"></div></div>
+      <div class="sensor"><div class="label">Livello acqua</div><div class="value" id="s-wl">--</div><div class="unit">%</div><div class="fault" id="s-wl-fault"></div></div>
+    </div>
+    <p class="muted" style="margin-top:10px" id="plant-meta"></p>
+  </div>
+
+  <div class="card">
+    <div class="card-title">🚿 Comandi rapidi</div>
+    <div class="row">
+      <button class="btn btn-blue" onclick="sprayAll()">Spruzza tutto (10 s)</button>
+      <button class="btn btn-rose" onclick="stopAll()">⛔ Stop tutto</button>
+    </div>
+    <p class="muted" style="margin-top:8px">“Spruzza tutto” aziona solo le valvole dei vasi, mai le pompe.
+       Ogni accensione manuale si spegne da sola (test: durata impostata; manuale: max 10 minuti).</p>
+  </div>
+
+  <div class="card">
+    <div class="card-title">🪴 Vasi e pompe</div>
+    <div id="pots"></div>
+  </div>
+
+  <div class="row">
+    <button class="btn btn-outline" onclick="disconnectMqtt()">Disconnetti</button>
+    <button class="btn btn-outline" onclick="forgetCredentials()">Dimentica credenziali</button>
+  </div>
+</div>
+
+<script>
+  const TOPIC_STATE = 'aereoponica/state';
+  const TOPIC_CMD = 'aereoponica/cmd';
+  const TOPIC_STATUS = 'aereoponica/status';
+  const LS_KEY = 'aeroponica_remote_mqtt';
+  let client = null;
+  let lastState = null;
+  let lastStateAt = 0;
+  let espOnline = null;
+
+  function escapeHtml(v) {
+    return String(v === null || v === undefined ? '' : v)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function setPill(text, cls) {
+    const el = document.getElementById('conn-pill');
+    el.innerText = text;
+    el.className = 'pill' + (cls ? ' ' + cls : '');
+  }
+  function showBanner(text) {
+    const b = document.getElementById('banner');
+    b.innerText = text || '';
+    b.style.display = text ? 'block' : 'none';
+  }
+
+  // Precompila da localStorage (solo questo browser)
+  try {
+    const saved = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+    if (saved) {
+      if (saved.host) document.getElementById('login-host').value = saved.host;
+      if (saved.user) document.getElementById('login-user').value = saved.user;
+      if (saved.pass) document.getElementById('login-pass').value = saved.pass;
+    }
+  } catch (e) { /* localStorage non disponibile: accesso manuale */ }
+
+  function connectMqtt() {
+    const host = document.getElementById('login-host').value.trim();
+    const user = document.getElementById('login-user').value.trim();
+    const pass = document.getElementById('login-pass').value;
+    const err = document.getElementById('login-error');
+    err.style.display = 'none';
+    if (!host || !user || !pass) {
+      err.innerText = 'Servono host, utente e password EMQX.';
+      err.style.display = 'block';
+      return;
+    }
+    if (typeof mqtt === 'undefined') {
+      err.innerText = 'Libreria MQTT non caricata (serve connessione internet per il CDN). Ricarica la pagina.';
+      err.style.display = 'block';
+      return;
+    }
+    try { localStorage.setItem(LS_KEY, JSON.stringify({ host: host, user: user, pass: pass })); } catch (e) {}
+    document.getElementById('login-btn').disabled = true;
+    setPill('Connessione…', '');
+
+    client = mqtt.connect('wss://' + host + ':8084/mqtt', {
+      username: user,
+      password: pass,
+      clientId: 'aeroponica-remote-' + Math.random().toString(16).slice(2, 10),
+      clean: true,
+      reconnectPeriod: 5000,
+      connectTimeout: 15000
+    });
+
+    client.on('connect', function () {
+      setPill('🟢 Connesso a EMQX', 'ok');
+      document.getElementById('login-card').style.display = 'none';
+      document.getElementById('plant').style.display = 'block';
+      client.subscribe([TOPIC_STATE, TOPIC_STATUS], { qos: 1 });
+    });
+    client.on('reconnect', function () { setPill('Riconnessione…', ''); });
+    client.on('offline', function () { setPill('⚪ Offline', 'bad'); });
+    client.on('error', function (e) {
+      setPill('⚪ Errore connessione', 'bad');
+      const errEl = document.getElementById('login-error');
+      errEl.innerText = 'Connessione fallita: controlla host, utente e password EMQX. (' + (e && e.message ? e.message : 'errore') + ')';
+      errEl.style.display = 'block';
+      document.getElementById('login-btn').disabled = false;
+    });
+    client.on('message', function (topic, payload) {
+      const text = payload.toString();
+      if (topic === TOPIC_STATUS) {
+        espOnline = (text.trim() === 'online');
+        updateBanner();
+        return;
+      }
+      if (topic === TOPIC_STATE) {
+        try {
+          lastState = JSON.parse(text);
+          lastStateAt = Date.now();
+          renderState();
+        } catch (e) { /* stato non valido: ignora */ }
+      }
+    });
+  }
+
+  function disconnectMqtt() {
+    if (client) { client.end(true); client = null; }
+    setPill('Non connesso', '');
+    document.getElementById('plant').style.display = 'none';
+    document.getElementById('login-card').style.display = 'block';
+    document.getElementById('login-btn').disabled = false;
+    showBanner('');
+  }
+  function forgetCredentials() {
+    try { localStorage.removeItem(LS_KEY); } catch (e) {}
+    document.getElementById('login-user').value = '';
+    document.getElementById('login-pass').value = '';
+    disconnectMqtt();
+  }
+
+  function updateBanner() {
+    if (espOnline === false) {
+      showBanner('⚠️ ESP32 offline: i dati mostrati sono l\'ultimo stato ricevuto e i comandi non arriveranno finché non torna online.');
+    } else if (lastStateAt && Date.now() - lastStateAt > 15000) {
+      showBanner('⚠️ Nessun aggiornamento da oltre 15 secondi: l\'ESP32 potrebbe essere offline o senza Wi-Fi.');
+    } else {
+      showBanner('');
+    }
+  }
+  setInterval(function () {
+    if (lastStateAt) {
+      const sec = Math.round((Date.now() - lastStateAt) / 1000);
+      document.getElementById('state-age').innerText = '(aggiornato ' + sec + ' s fa)';
+    }
+    updateBanner();
+  }, 1000);
+
+  function sendCmd(cmd) {
+    if (!client || !client.connected) { alert('Non sei connesso a EMQX.'); return; }
+    client.publish(TOPIC_CMD, JSON.stringify(cmd), { qos: 1 });
+  }
+  function sprayAll() {
+    if (confirm('Spruzzare tutti i vasi per 10 secondi? (le pompe non partono)')) {
+      sendCmd({ action: 'spray_all_now', durationSec: 10 });
+    }
+  }
+  function stopAll() {
+    if (!lastState || !lastState.pots) return;
+    if (confirm('Spegnere subito tutte le valvole e le pompe?')) {
+      lastState.pots.forEach(function (p) { sendCmd({ action: 'set_pot_valve', pot: p.id, state: 0 }); });
+    }
+  }
+  function potTest(id, name) {
+    if (confirm('Spruzzo di prova di 10 secondi su "' + name + '"?')) {
+      sendCmd({ action: 'spray_single_now', pot: id, durationSec: 10 });
+    }
+  }
+  function potManual(id, name, on) {
+    const msg = on
+      ? 'Accendere manualmente "' + name + '"? Si spegnerà da solo dopo massimo 10 minuti.'
+      : 'Spegnere "' + name + '"?';
+    if (confirm(msg)) sendCmd({ action: 'set_pot_valve', pot: id, state: on ? 1 : 0 });
+  }
+
+  function renderState() {
+    const d = lastState;
+    if (!d) return;
+    const setSensor = function (id, faultId, ok, text) {
+      document.getElementById(id).innerText = ok === false ? '--' : text;
+      document.getElementById(faultId).innerText = ok === false ? 'Sensore guasto' : '';
+    };
+    setSensor('s-temp', 's-temp-fault', d.temp_ok, Number(d.temp).toFixed(1));
+    setSensor('s-ph', 's-ph-fault', d.ph_ok, Number(d.ph).toFixed(2));
+    setSensor('s-ec', 's-ec-fault', d.ec_ok, Math.round(Number(d.ec) * 1000));
+    setSensor('s-wl', 's-wl-fault', d.wl_ok, Number(d.waterLevel).toFixed(0));
+    document.getElementById('plant-meta').innerText =
+      'Firmware v' + (d.fw_version || '--') + ' • Ora impianto ' + (d.cur_time || '--:--') +
+      ' • Uptime ' + (d.uptime || '--') + ' • Wi-Fi ' + (d.rssi !== undefined ? d.rssi + ' dBm' : '--');
+
+    const potsEl = document.getElementById('pots');
+    potsEl.innerHTML = (d.pots || []).map(function (p) {
+      const isPump = /pompa/i.test(p.name || '');
+      const icon = isPump ? '⚙️' : '🪴';
+      const stateTxt = p.valve ? '🟢 ACCESO' : '⚪ Spento';
+      const modeTxt = p.auto ? 'Automatico' : 'Manuale';
+      const cycleTxt = p.state === 'SPRAY' ? 'spruzzo' : 'pausa';
+      return '<div class="pot">' +
+        '<div class="pot-head"><span class="pot-name">' + icon + ' ' + escapeHtml(p.name) + '</span>' +
+        '<span class="pill' + (p.valve ? ' ok' : '') + '">' + stateTxt + '</span></div>' +
+        '<div class="pot-meta">' + modeTxt + ' • ' + cycleTxt + ', restano ' + escapeHtml(p.remainingSec) +
+        ' s • ciclo ' + escapeHtml(p.spraySec) + 's/' + escapeHtml(p.pauseSec) + 's • GPIO ' + escapeHtml(p.pin) + '</div>' +
+        '<div class="row">' +
+          '<button class="btn btn-blue" onclick="potTest(' + Number(p.id) + ', this.dataset.name)" data-name="' + escapeHtml(p.name) + '">💦 Test 10 s</button>' +
+          (p.valve
+            ? '<button class="btn btn-rose" onclick="potManual(' + Number(p.id) + ', this.dataset.name, false)" data-name="' + escapeHtml(p.name) + '">Spegni</button>'
+            : '<button class="btn btn-amber" onclick="potManual(' + Number(p.id) + ', this.dataset.name, true)" data-name="' + escapeHtml(p.name) + '">Accendi</button>') +
+        '</div></div>';
+    }).join('');
+  }
+</script>
+</body>
+</html>
