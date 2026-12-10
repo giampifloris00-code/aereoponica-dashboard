@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login EMQX + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: ccec0b169eaae704fff4077dedda89745c07a68fa9061745543d57f0320ef0f2
+     sha256 sorgente locale: ec2bb40a1ca22a3056eb474f24ab25790b5b9a684b418e3939c0b2d99f4ec0f0
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -1766,7 +1766,7 @@
         </div>
       </div>
 
-      <!-- 9. MARS HYDRO iCONTROL SOLA LETTURA (solo locale) -->
+      <!-- 9. MARS HYDRO iCONTROL SOLA LETTURA (locale; da remoto solo finestra sicura) -->
       <div class="card" style="margin-top: 20px;">
         <div class="card-header"><span class="card-title">🌡️ Mars Hydro iControl (sola lettura)</span></div>
         <div class="stat-row"><span>Stato:</span><b id="mh-status">--</b></div>
@@ -1777,7 +1777,9 @@
           ufficiale, <b>sola lettura</b>: nessun comando verso iControl, luci o
           ventole). Il dato cloud si aggiorna circa ogni 5 minuti. Email e
           password MarsPro vengono salvate solo nella memoria dell'ESP32, non
-          vengono mai mostrate e si impostano solo da questa dashboard locale.
+          vengono mai mostrate. Si impostano da questa dashboard locale,
+          oppure da quella remota solo dentro una <b>finestra sicura di
+          15 minuti</b> che si chiude da sola (e subito dopo il salvataggio).
           Lascia la password vuota per mantenere quella già salvata.
         </p>
         <div class="form-group"><label>Email account MarsPro:</label>
@@ -1787,8 +1789,8 @@
         <div class="form-group"><label style="display: flex; align-items: center; gap: 8px;">
           <input type="checkbox" id="mh-enabled"> Abilita lettura iControl</label></div>
         <div style="display: flex; gap: 12px; flex-wrap: wrap;">
-          <button class="btn btn-primary" onclick="saveMhConfig()">💾 Salva e Collega</button>
-          <button class="btn btn-outline" onclick="clearMhConfig()">🗑️ Rimuovi Credenziali</button>
+          <button class="btn btn-primary" id="btn-save-mh" onclick="saveMhConfig()">💾 Salva e Collega</button>
+          <button class="btn btn-outline" id="btn-clear-mh" onclick="clearMhConfig()">🗑️ Rimuovi Credenziali</button>
         </div>
       </div>
 
@@ -1886,9 +1888,11 @@
     var LOCAL_ONLY_ACTIONS = [
       'save_wifi_config', 'save_valve_pins', 'save_pin_config',
       'save_github_token', 'save_mqtt_config', 'save_ec_power_config',
-      'save_mh_config',
       'reboot_esp32'
     ];
+    // v1.5.1: save_mh_config da remoto SOLO dentro la finestra sicura
+    // di 15 minuti (mh_setup_open); il firmware resta l'autorita',
+    // qui e' difesa in profondita' basata sull'ultima telemetria.
     // Card della scheda Configurazione da nascondere da remoto
     // (riconosciute dal titolo, cosi' la sorgente locale non cambia).
     var LOCAL_ONLY_CARD_TITLES = [
@@ -1897,8 +1901,9 @@
       'Assegnazione Uscite Valvole',
       'Strumenti di Manutenzione',
       'Accesso Remoto (EMQX Cloud)',
-      'Accensione sonda EC a comando',
-      'Mars Hydro iControl (sola lettura)'
+      'Accensione sonda EC a comando'
+      // Mars Hydro iControl: card visibile da remoto, ma form
+      // bloccato finche' la finestra sicura non e' aperta (v1.5.1).
     ];
 
     var transport = {
@@ -1919,6 +1924,10 @@
       updateSeq: 0,          // contatore req aggiornamento
       updateCheckTimeoutMs: 90000,
       updateDoTimeoutMs: 600000,
+      mhSetupOpen: false,    // finestra credenziali iControl (telemetria)
+      mhSetupSec: 0,         // secondi residui finestra (telemetria)
+      mhConfigured: null,    // credenziali iControl impostate si/no
+      mhEnabled: null,       // lettura iControl abilitata si/no
       lastFwVersion: '',     // ultima versione vista nello state
       lastUpdStatus: '',     // ultimo upd_status visto nello state
       lastUpdLatest: ''      // ultima release vista nello state
@@ -2190,6 +2199,7 @@
           var stateData = null;
           try { stateData = JSON.parse(text); } catch (e) {}
           noteStateForUpdate(stateData);
+          noteStateForMh(stateData);
           var s = transport.socket;
           if (s && typeof s.onmessage === 'function') {
             s.onmessage({ data: text });
@@ -2246,6 +2256,13 @@
               'locale, in rete di casa.');
         return;
       }
+      if (action === 'save_mh_config' &&
+          !(transport.mhSetupOpen && transport.mhSetupSec > 0)) {
+        alert('Finestra sicura chiusa: apri la finestra di 15 minuti ' +
+              'nella card Mars Hydro iControl e riprova. Il firmware ' +
+              'rifiuterebbe comunque il salvataggio.');
+        return;
+      }
       if (action === 'check_update' || action === 'do_update') {
         expireRemoteUpdateIfNeeded();
         if (transport.updatePending) {
@@ -2289,6 +2306,14 @@
         return;
       }
       transport.client.publish(TOPIC_CMD, text, { qos: 1 });
+      if (action === 'save_mh_config') {
+        // Il firmware chiude la finestra dopo un salvataggio riuscito:
+        // blocca subito il form; se il salvataggio fosse rifiutato
+        // (dati non validi) la prossima telemetria lo riapre.
+        transport.mhSetupOpen = false;
+        transport.mhSetupSec = 0;
+        refreshMhSetupUi();
+      }
     };
     RemoteMqttSocket.prototype.close = function () {
       this.readyState = RemoteMqttSocket.CLOSED;
@@ -2430,7 +2455,9 @@
           'dashboard in rete di casa: configurazione Wi-Fi, assegnazione ' +
           'pin sonde/valvole, accensione sonda EC a comando (GPIO e ' +
           'tempi), riavvio ESP32, token GitHub e credenziali EMQX ' +
-          'dell\'ESP32. Lo stato EC (spenta/accesa, valore tenuto, ' +
+          'dell\'ESP32. Le credenziali MarsPro iControl si inseriscono ' +
+          'da remoto solo nella finestra sicura di 15 minuti della sua ' +
+          'card. Lo stato EC (spenta/accesa, valore tenuto, ' +
           'prossima misura) resta visibile nelle card sensori. ' +
           'Controllo e installazione ' +
           'degli aggiornamenti firmware sono invece disponibili qui ' +
@@ -2439,6 +2466,96 @@
       }
     }
 
+
+    // Card Mars Hydro visibile da remoto (v1.5.1): form credenziali
+    // BLOCCATO di default; si sblocca solo con la finestra sicura di
+    // 15 minuti aperta sull'ESP32 (mh_setup_open), con countdown.
+    // Dopo il salvataggio il firmware chiude la finestra e il form
+    // torna bloccato: resta visibile solo configurato si/no.
+    function refreshMhSetupUi() {
+      var open = !!transport.mhSetupOpen && transport.mhSetupSec > 0;
+      ['mh-email', 'mh-pass', 'mh-enabled', 'btn-save-mh', 'btn-clear-mh']
+        .forEach(function (id) {
+          var node = el(id);
+          if (node) node.disabled = !open;
+        });
+      var btn = el('btn-mh-setup-open');
+      if (btn) btn.disabled = open;
+      var note = el('remote-mh-setup-state');
+      if (note) {
+        var cfg = transport.mhConfigured === null ? ''
+          : (transport.mhConfigured
+              ? 'Credenziali iControl: configurate' +
+                (transport.mhEnabled ? ' (lettura abilitata).'
+                                     : ' (lettura disabilitata).')
+              : 'Credenziali iControl: non configurate.');
+        if (open) {
+          var mm = Math.floor(transport.mhSetupSec / 60);
+          var ss = transport.mhSetupSec % 60;
+          note.innerText = '🔓 Finestra sicura APERTA: ' + mm + ':' +
+            (ss < 10 ? '0' : '') + ss + ' residui. Inserisci email e ' +
+            'password MarsPro e premi Salva e Collega: la finestra si ' +
+            'chiude subito dopo il salvataggio. ' + cfg;
+        } else {
+          note.innerText = '🔒 Form bloccato per sicurezza. ' + cfg;
+        }
+      }
+    }
+
+    function noteStateForMh(data) {
+      if (!data || typeof data !== 'object') return;
+      if (data.mh_setup_open !== undefined) {
+        transport.mhSetupOpen = !!data.mh_setup_open;
+      }
+      if (data.mh_setup_sec !== undefined) {
+        transport.mhSetupSec = Math.max(0, Number(data.mh_setup_sec) || 0);
+        if (transport.mhSetupSec === 0) transport.mhSetupOpen = false;
+      }
+      if (data.mh_configured !== undefined) {
+        transport.mhConfigured = !!data.mh_configured;
+      }
+      if (data.mh_enabled !== undefined) {
+        transport.mhEnabled = !!data.mh_enabled;
+      }
+      refreshMhSetupUi();
+    }
+
+    function prepareRemoteMhCard() {
+      var email = el('mh-email');
+      if (!email || el('remote-mh-setup')) { refreshMhSetupUi(); return; }
+      var box = document.createElement('div');
+      box.id = 'remote-mh-setup';
+      box.style.margin = '10px 0';
+      box.innerHTML =
+        '<p class="remote-local-only-note">🔐 <b>Finestra sicura ' +
+        'temporanea:</b> per inserire le credenziali MarsPro da remoto ' +
+        'apri la finestra di 15 minuti, poi salva. Le credenziali ' +
+        'viaggiano cifrate via EMQX fino all\'ESP32 e restano solo ' +
+        'nella sua memoria: non vengono mai mostrate. La finestra si ' +
+        'chiude da sola alla scadenza e subito dopo il salvataggio; ' +
+        'massimo 4 aperture all\'ora.</p>' +
+        '<button class="btn btn-primary" id="btn-mh-setup-open" ' +
+        'style="margin: 8px 0;">🔓 Apri finestra sicura (15 minuti)' +
+        '</button>' +
+        '<div id="remote-mh-setup-state" style="font-size: 0.88rem;">' +
+        '</div>';
+      var group = email.closest ? email.closest('.form-group') : null;
+      if (group && group.parentNode) {
+        group.parentNode.insertBefore(box, group);
+      } else if (email.parentNode) {
+        email.parentNode.insertBefore(box, email);
+      }
+      var btn = el('btn-mh-setup-open');
+      if (btn) {
+        btn.addEventListener('click', function () {
+          var s = transport.socket;
+          if (s && typeof s.send === 'function') {
+            s.send(JSON.stringify({ action: 'mh_setup_open' }));
+          }
+        });
+      }
+      refreshMhSetupUi();
+    }
 
     // Card firmware visibile da remoto, ma token mai modificabile:
     // nascondi spiegazione, campo e Salva Token; lascia versione,
@@ -2497,6 +2614,16 @@
     function initRemoteUi() {
       hideLocalOnlyCards();
       prepareRemoteFirmwareCard();
+      prepareRemoteMhCard();
+      // Countdown finestra tra una telemetria e l'altra (2 s): a zero
+      // il form si blocca anche senza attendere lo state successivo.
+      setInterval(function () {
+        if (transport.mhSetupOpen && transport.mhSetupSec > 0) {
+          transport.mhSetupSec--;
+          if (transport.mhSetupSec === 0) transport.mhSetupOpen = false;
+          refreshMhSetupUi();
+        }
+      }, 1000);
       addLogoutButton();
       var saved = loadSavedCredentials();
       if (saved) {
