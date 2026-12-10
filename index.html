@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login EMQX + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: f622ee47b3e7bd50ea718e22ebb60e064a8d0359d072d1ce09ab08427a13b619
+     sha256 sorgente locale: 9a2f3a3ffa952920267da58c086753f48f22f455a757bda2907ae5ba1705cdb4
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -2562,6 +2562,9 @@
     // Soglie allarme utente (da telemetria th_*); null finche' il firmware non le invia.
     // ecMin/ecMax in mS/cm come nel protocollo; la UI le mostra in uS/cm.
     let currentThresholds = null;
+    // Hold sonde pH/EC durante la pompa di miscelazione (+60 s): valore
+    // tenuto, niente allarmi/grafico/calibrazione live finche' dura.
+    let probeHoldState = { ph: false, ec: false, sec: 0 };
     let pendingThresholds = null;
 
     function initChart() {
@@ -3150,12 +3153,28 @@
         }
       }
 
+      if (data.ph_hold !== undefined || data.ec_hold !== undefined) {
+        probeHoldState = { ph: data.ph_hold === true, ec: data.ec_hold === true,
+                           sec: Number(data.ph_hold_sec || 0) };
+      }
+
       if (data.ph !== undefined) {
         document.getElementById('val-ph').innerText = Number(data.ph).toFixed(2);
         const phFill = Math.min(Math.max(((data.ph - 4.0) / (10.0 - 4.0)) * 100, 0), 100);
         document.getElementById('ph-bar').style.width = phFill + '%';
         const phPill = document.getElementById('ph-pill');
-        if (data.ph_ok === false) {
+        document.getElementById('val-ph').style.opacity = probeHoldState.ph ? '0.55' : '1';
+        if (data.ph_valid === false) {
+          document.getElementById('val-ph').innerText = '--';
+          document.getElementById('ph-bar').style.width = '0%';
+          phPill.innerText = probeHoldState.ph ? "⏸ In attesa: pompa di miscelazione" : "⏸ In attesa prima lettura";
+          phPill.className = "indicator-pill warning";
+        } else if (probeHoldState.ph) {
+          // Valore tenuto pre-pompa: nessun allarme su un dato non misurato.
+          phPill.innerText = "⏸ In attesa: pompa di miscelazione" +
+            (probeHoldState.sec > 0 ? " (" + probeHoldState.sec + " s)" : "");
+          phPill.className = "indicator-pill warning";
+        } else if (data.ph_ok === false) {
           document.getElementById('val-ph').innerText = '--';
           document.getElementById('ph-bar').style.width = '0%';
           phPill.innerText = "Sensore guasto"; phPill.className = "indicator-pill danger";
@@ -3169,7 +3188,8 @@
 
       if (data.raw_v_ph !== undefined) {
         const mv = Math.round(data.raw_v_ph * 1000);
-        document.getElementById('calib-live-v').innerText = `${data.raw_v_ph.toFixed(3)} V (${mv} mV)`;
+        document.getElementById('calib-live-v').innerText = `${data.raw_v_ph.toFixed(3)} V (${mv} mV)` +
+          (probeHoldState.ph ? ' ⏸ tenuta (pompa miscelazione)' : '');
       }
 
       if (data.calib_v7 !== undefined) {
@@ -3210,8 +3230,18 @@
         if (ppmEl) ppmEl.innerText = `~${ppm} ppm`;
 
         const ecPill = document.getElementById('ec-pill');
+        if (ecDisplayEl) ecDisplayEl.style.opacity = probeHoldState.ec ? '0.55' : '1';
         if (ecPill) {
-          if (data.ec_ok === false) {
+          if (data.ec_valid === false) {
+            if (ecDisplayEl) ecDisplayEl.innerText = '--';
+            if (ecBarEl) ecBarEl.style.width = '0%';
+            ecPill.innerText = probeHoldState.ec ? "⏸ In attesa: pompa di miscelazione" : "⏸ In attesa prima lettura";
+            ecPill.className = "indicator-pill warning";
+          } else if (probeHoldState.ec) {
+            ecPill.innerText = "⏸ In attesa: pompa di miscelazione" +
+              (probeHoldState.sec > 0 ? " (" + probeHoldState.sec + " s)" : "");
+            ecPill.className = "indicator-pill warning";
+          } else if (data.ec_ok === false) {
             if (ecDisplayEl) ecDisplayEl.innerText = '--';
             if (ecBarEl) ecBarEl.style.width = '0%';
             ecPill.innerText = "Sensore guasto"; ecPill.className = "indicator-pill danger";
@@ -3358,8 +3388,8 @@
         // Sonda guasta (flag *_ok false) = null: buco nel grafico, non zero.
         addDataPoint(timeStr,
           (data.temp_ok === false) ? null : data.temp,
-          (data.ph_ok === false) ? null : data.ph,
-          (data.ec_ok === false) ? null : data.ec,
+          (data.ph_ok === false || data.ph_hold === true || data.ph_valid === false) ? null : data.ph,
+          (data.ec_ok === false || data.ec_hold === true || data.ec_valid === false) ? null : data.ec,
           (data.wl_ok === false || data.waterLevel === undefined) ? null
             : Math.min(Math.max(Number(data.waterLevel), 0), 100));
       }
@@ -3949,6 +3979,12 @@
 
     function calibratePHPoint(pointVal) {
       const key = phPointKey(pointVal);
+      if (probeHoldState.ph) {
+        const st = document.getElementById('calib-ph-status-' + key);
+        if (st) { st.style.color = '#f87171'; st.innerText = '⏸ Calibrazione sospesa: pompa di miscelazione attiva o in assestamento. Riprova a pompa ferma da oltre 60 s.'; }
+        alert("Calibrazione pH sospesa: la pompa di miscelazione è attiva o in assestamento. Riprova a pompa ferma da oltre 60 secondi.");
+        return;
+      }
       phVoltageDirty[key] = false;
       const status = document.getElementById('calib-ph-status-' + key);
       if (status) { status.style.color = 'var(--accent-blue)'; status.innerText = 'Acquisizione live inviata...'; }
@@ -3987,6 +4023,10 @@
     }
 
     function calibrateEC() {
+      if (probeHoldState.ec) {
+        alert("Calibrazione EC sospesa: la pompa di miscelazione è attiva o in assestamento. Riprova a pompa ferma da oltre 60 secondi.");
+        return;
+      }
       const stdUS = parseFloat(document.getElementById('calib-ec-standard').value);
       if (isNaN(stdUS) || stdUS <= 0 || stdUS > 100000) {
         alert("Inserisci un valore di calibrazione EC valido in µS/cm (es. 1413)!");
