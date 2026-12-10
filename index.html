@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login EMQX + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: 9a2f3a3ffa952920267da58c086753f48f22f455a757bda2907ae5ba1705cdb4
+     sha256 sorgente locale: 23b9beb586bd350f292b2d8e08c8fc296168c31f4da1e4f1e75fbd63c8da3022
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -1356,6 +1356,9 @@
           <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 14px;">
             Immergi entrambi gli aghi della sonda nella soluzione di calibrazione, muovila per eliminare bolle d'aria e premi il pulsante sotto.
           </p>
+          <div id="calib-ec-power-note" style="display: none; background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.4); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; font-size: 0.82rem; color: #fde68a;">
+            ⚡ <b>Accensione EC a comando attiva:</b> a riposo la sonda EC è spenta e il valore mostrato è l'ultima misura. Premendo Calibra, il firmware accende la sonda e la lascia assestare da solo prima di acquisire: attendi la fine della calibrazione senza scollegare la sonda. Durante la finestra EC la lettura pH resta in pausa; se parte la pompa di miscelazione la calibrazione viene annullata e va ripetuta a pompa ferma.
+          </div>
           <button class="btn btn-primary" onclick="calibrateEC()">🎯 Calibra Sonda EC (Salva Fattore K)</button>
         </div>
       </div>
@@ -1810,6 +1813,59 @@
           <button class="btn btn-outline" onclick="clearMqttConfig()">🗑️ Rimuovi Credenziali</button>
         </div>
       </div>
+
+      <!-- 9. ACCENSIONE SONDA EC A COMANDO (solo locale) -->
+      <div class="card" style="margin-top: 20px; --card-accent: var(--accent-amber);">
+        <div class="card-header">
+          <span class="card-title">⚡ Accensione sonda EC a comando</span>
+          <span class="indicator-pill" id="ec-power-pill">Disattivata</span>
+        </div>
+        <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 10px;">
+          La sonda EC accesa in continuo può disturbare la lettura pH nella stessa soluzione.
+          Con questa funzione l'EC resta <b>spenta a riposo</b>: il firmware la accende solo per
+          il tempo di assestamento e misura, poi la spegne e tiene l'ultimo valore EC mentre il
+          pH resta in pausa ancora per qualche secondo. Tra una misura e l'altra il valore EC
+          mostrato è l'ultima misura vera, attenuato.
+        </p>
+        <div style="background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.45); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; font-size: 0.83rem; color: #fecaca;">
+          ⚠️ <b>Serve prima il cablaggio:</b> non abilitare finché non hai montato un
+          <b>P-MOSFET high-side in serie al VCC della sonda EC</b>, con il gate pilotato dal
+          GPIO scelto qui sotto, in modo che a riposo la sonda EC sia davvero spenta.
+          Senza MOSFET la funzione non spegne nulla. Verifica anche che il GPIO scelto sia
+          libero (non usato da valvole, pompe o altre sonde).
+          Attenzione: con il MOSFET cablato ma funzione disabilitata, la sonda EC resta
+          spenta in permanenza e la lettura EC andrà in guasto: abilita la funzione
+          subito dopo il cablaggio, oppure ricollega il VCC EC diretto finché non la usi.
+        </div>
+        <div class="stat-row"><span>Stato live:</span><b id="ec-power-live">--</b></div>
+        <div class="form-group" style="margin-top: 10px;"><label style="display: flex; align-items: center; gap: 8px;">
+          <input type="checkbox" id="ec-power-enabled" onchange="markEcPowerDirty()"> Abilita accensione EC a comando</label></div>
+        <div class="form-group"><label>GPIO gate P-MOSFET (uscita):</label>
+          <select id="ec-power-pin" class="form-input" onchange="markEcPowerDirty()">
+            <option value="26" selected>GPIO 26 (default)</option>
+            <option value="13">GPIO 13</option>
+            <option value="16">GPIO 16</option>
+            <option value="17">GPIO 17</option>
+            <option value="21">GPIO 21</option>
+            <option value="22">GPIO 22</option>
+            <option value="23">GPIO 23</option>
+          </select></div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px;">
+          <div class="form-group"><label>Attesa tra misure EC (s):</label>
+            <input type="number" id="ec-power-interval" class="form-input" value="60" min="30" max="3600" step="1" oninput="markEcPowerDirty()"></div>
+          <div class="form-group"><label>Assestamento dopo accensione (s):</label>
+            <input type="number" id="ec-power-settle" class="form-input" value="5" min="1" max="30" step="1" oninput="markEcPowerDirty()"></div>
+          <div class="form-group"><label>Pausa pH dopo misura EC (s):</label>
+            <input type="number" id="ec-power-ph-pause" class="form-input" value="10" min="0" max="120" step="1" oninput="markEcPowerDirty()"></div>
+        </div>
+        <p style="color: var(--text-muted); font-size: 0.8rem; margin-bottom: 12px;">
+          Ciclo: accensione → assestamento → misura EC → spegnimento → pausa pH →
+          attesa impostata → prossima accensione. Al salvataggio con funzione attiva
+          la prima misura parte subito.
+        </p>
+        <button class="btn btn-primary" onclick="saveEcPowerConfig()">💾 Salva accensione EC</button>
+        <div id="ec-power-status" style="font-size: 0.82rem; color: var(--text-muted); margin-top: 8px;"></div>
+      </div>
     </div>
 
     <footer>
@@ -1841,7 +1897,8 @@
     // le rifiuta comunque con la sua allowlist.
     var LOCAL_ONLY_ACTIONS = [
       'save_wifi_config', 'save_valve_pins', 'save_pin_config',
-      'save_github_token', 'save_mqtt_config', 'reboot_esp32'
+      'save_github_token', 'save_mqtt_config', 'save_ec_power_config',
+      'reboot_esp32'
     ];
     // Card della scheda Configurazione da nascondere da remoto
     // (riconosciute dal titolo, cosi' la sorgente locale non cambia).
@@ -1850,7 +1907,8 @@
       'Assegnazione Ingressi Sonde',
       'Assegnazione Uscite Valvole',
       'Strumenti di Manutenzione',
-      'Accesso Remoto (EMQX Cloud)'
+      'Accesso Remoto (EMQX Cloud)',
+      'Accensione sonda EC a comando'
     ];
 
     var transport = {
@@ -2380,8 +2438,11 @@
           '<p class="remote-local-only-note">Da remoto controlli tutto ' +
           'il resto come in locale. Restano disponibili solo dalla ' +
           'dashboard in rete di casa: configurazione Wi-Fi, assegnazione ' +
-          'pin sonde/valvole, riavvio ESP32, token GitHub e ' +
-          'credenziali EMQX dell\'ESP32. Controllo e installazione ' +
+          'pin sonde/valvole, accensione sonda EC a comando (GPIO e ' +
+          'tempi), riavvio ESP32, token GitHub e credenziali EMQX ' +
+          'dell\'ESP32. Lo stato EC (spenta/accesa, valore tenuto, ' +
+          'prossima misura) resta visibile nelle card sensori. ' +
+          'Controllo e installazione ' +
           'degli aggiornamenti firmware sono invece disponibili qui ' +
           'sotto, nella card dedicata.</p>';
         firstHidden.parentNode.insertBefore(note, firstHidden);
@@ -2564,7 +2625,23 @@
     let currentThresholds = null;
     // Hold sonde pH/EC durante la pompa di miscelazione (+60 s): valore
     // tenuto, niente allarmi/grafico/calibrazione live finche' dura.
-    let probeHoldState = { ph: false, ec: false, sec: 0 };
+    let probeHoldState = { ph: false, ec: false, sec: 0, reason: 'none' };
+    // Accensione EC a comando (v1.3.0): config + stato live da telemetria.
+    // ec_held = valore EC tenuto tra le misure (ultima misura vera);
+    // ec_hold resta solo l'hold da pompa di miscelazione.
+    let ecPowerState = { enabled: false, pin: 26, intervalSec: 60,
+                         settleSec: 5, phPauseSec: 10, on: false,
+                         state: 'disabled', nextSec: 0, held: false,
+                         ageSec: null };
+    let ecPowerDirty = false;
+    const EC_POWER_SAFE_PINS = [13, 16, 17, 21, 22, 23, 26];
+    const EC_POWER_STATE_LABELS = {
+      disabled: 'disattivata', waiting: 'in attesa della prossima misura',
+      settling: 'assestamento sonda', measuring: 'misura in corso',
+      calibrating: 'calibrazione in corso',
+      ph_pause: 'pausa pH dopo la misura',
+      waiting_pump: 'in attesa che la pompa di miscelazione si fermi'
+    };
     let pendingThresholds = null;
 
     function initChart() {
@@ -3153,9 +3230,71 @@
         }
       }
 
-      if (data.ph_hold !== undefined || data.ec_hold !== undefined) {
+      if (data.ph_hold !== undefined || data.ec_hold !== undefined ||
+          data.ph_hold_reason !== undefined) {
+        // Firmware vecchi senza ph_hold_reason: hold = pompa (unico caso).
+        let reason = data.ph_hold_reason;
+        if (reason !== 'pump' && reason !== 'ec') {
+          reason = (data.ph_hold === true) ? 'pump' : 'none';
+        }
         probeHoldState = { ph: data.ph_hold === true, ec: data.ec_hold === true,
-                           sec: Number(data.ph_hold_sec || 0) };
+                           sec: Number(data.ph_hold_sec || 0), reason: reason };
+      }
+
+      // Accensione EC a comando: config e stato live. I campi si popolano
+      // solo se l'utente non sta editando (dirty/focus), come per le soglie.
+      if (data.ec_power_enabled !== undefined ||
+          data.ec_power_state !== undefined || data.ec_held !== undefined) {
+        const numOr = (v, fallback) => {
+          const n = Number(v);
+          return (v === undefined || v === null || !isFinite(n)) ? fallback : n;
+        };
+        ecPowerState = {
+          enabled: data.ec_power_enabled === true,
+          pin: numOr(data.ec_power_pin, ecPowerState.pin),
+          intervalSec: numOr(data.ec_power_interval_sec, ecPowerState.intervalSec),
+          settleSec: numOr(data.ec_power_settle_sec, ecPowerState.settleSec),
+          phPauseSec: numOr(data.ec_power_ph_pause_sec, ecPowerState.phPauseSec),
+          on: data.ec_power_on === true,
+          state: data.ec_power_state || (data.ec_power_enabled ? 'waiting' : 'disabled'),
+          nextSec: Math.max(0, Math.round(numOr(data.ec_next_sec, 0))),
+          held: data.ec_held === true,
+          ageSec: (data.ec_age_sec === undefined || data.ec_age_sec === null ||
+                   !isFinite(Number(data.ec_age_sec)) || Number(data.ec_age_sec) < 0)
+            ? null : Math.round(Number(data.ec_age_sec))
+        };
+        if (!ecPowerDirty) {
+          const setEcIfIdle = (id, val) => {
+            const el = document.getElementById(id);
+            if (el && document.activeElement !== el) el.value = val;
+          };
+          const enEl = document.getElementById('ec-power-enabled');
+          if (enEl && document.activeElement !== enEl) enEl.checked = ecPowerState.enabled;
+          setEcIfIdle('ec-power-pin', ecPowerState.pin);
+          setEcIfIdle('ec-power-interval', ecPowerState.intervalSec);
+          setEcIfIdle('ec-power-settle', ecPowerState.settleSec);
+          setEcIfIdle('ec-power-ph-pause', ecPowerState.phPauseSec);
+        }
+        const phaseLabel = EC_POWER_STATE_LABELS[ecPowerState.state] || ecPowerState.state;
+        const liveEl = document.getElementById('ec-power-live');
+        if (liveEl) {
+          liveEl.innerText = !ecPowerState.enabled
+            ? 'Disattivata: sonda EC sempre alimentata come prima'
+            : ('Sonda EC ' + (ecPowerState.on ? 'ACCESA' : 'SPENTA') + ' · ' + phaseLabel +
+               (ecPowerState.nextSec > 0
+                 ? ' · prossima misura tra ' + ecPowerState.nextSec + ' s' : '') +
+               (ecPowerState.ageSec !== null
+                 ? ' · ultima misura EC ' + ecPowerState.ageSec + ' s fa' : ''));
+        }
+        const ecPowerPill = document.getElementById('ec-power-pill');
+        if (ecPowerPill) {
+          ecPowerPill.innerText = !ecPowerState.enabled ? 'Disattivata'
+            : (ecPowerState.on ? '⚡ EC accesa' : '⏸ EC spenta');
+          ecPowerPill.className = 'indicator-pill' +
+            (ecPowerState.enabled && !ecPowerState.on ? ' warning' : '');
+        }
+        const calibNote = document.getElementById('calib-ec-power-note');
+        if (calibNote) calibNote.style.display = ecPowerState.enabled ? 'block' : 'none';
       }
 
       if (data.ph !== undefined) {
@@ -3167,11 +3306,15 @@
         if (data.ph_valid === false) {
           document.getElementById('val-ph').innerText = '--';
           document.getElementById('ph-bar').style.width = '0%';
-          phPill.innerText = probeHoldState.ph ? "⏸ In attesa: pompa di miscelazione" : "⏸ In attesa prima lettura";
+          phPill.innerText = probeHoldState.ph
+            ? (probeHoldState.reason === 'ec' ? "⏸ In attesa: misura EC" : "⏸ In attesa: pompa di miscelazione")
+            : "⏸ In attesa prima lettura";
           phPill.className = "indicator-pill warning";
         } else if (probeHoldState.ph) {
-          // Valore tenuto pre-pompa: nessun allarme su un dato non misurato.
-          phPill.innerText = "⏸ In attesa: pompa di miscelazione" +
+          // Valore tenuto (pompa o finestra EC): nessun allarme su un
+          // dato non misurato in questo momento.
+          phPill.innerText = (probeHoldState.reason === 'ec'
+              ? "⏸ In attesa: misura EC" : "⏸ In attesa: pompa di miscelazione") +
             (probeHoldState.sec > 0 ? " (" + probeHoldState.sec + " s)" : "");
           phPill.className = "indicator-pill warning";
         } else if (data.ph_ok === false) {
@@ -3189,7 +3332,9 @@
       if (data.raw_v_ph !== undefined) {
         const mv = Math.round(data.raw_v_ph * 1000);
         document.getElementById('calib-live-v').innerText = `${data.raw_v_ph.toFixed(3)} V (${mv} mV)` +
-          (probeHoldState.ph ? ' ⏸ tenuta (pompa miscelazione)' : '');
+          (probeHoldState.ph
+            ? (probeHoldState.reason === 'ec' ? ' ⏸ tenuta (misura EC)' : ' ⏸ tenuta (pompa miscelazione)')
+            : '');
       }
 
       if (data.calib_v7 !== undefined) {
@@ -3230,16 +3375,39 @@
         if (ppmEl) ppmEl.innerText = `~${ppm} ppm`;
 
         const ecPill = document.getElementById('ec-pill');
-        if (ecDisplayEl) ecDisplayEl.style.opacity = probeHoldState.ec ? '0.55' : '1';
+        // Attenuato sia in hold pompa sia tra le misure EC a comando.
+        if (ecDisplayEl) ecDisplayEl.style.opacity =
+          (probeHoldState.ec || ecPowerState.held) ? '0.55' : '1';
         if (ecPill) {
           if (data.ec_valid === false) {
             if (ecDisplayEl) ecDisplayEl.innerText = '--';
             if (ecBarEl) ecBarEl.style.width = '0%';
-            ecPill.innerText = probeHoldState.ec ? "⏸ In attesa: pompa di miscelazione" : "⏸ In attesa prima lettura";
+            ecPill.innerText = probeHoldState.ec
+              ? "⏸ In attesa: pompa di miscelazione"
+              : (ecPowerState.enabled
+                  ? "⏸ In attesa prima misura EC" +
+                    (ecPowerState.nextSec > 0 ? " (" + ecPowerState.nextSec + " s)" : "")
+                  : "⏸ In attesa prima lettura");
             ecPill.className = "indicator-pill warning";
           } else if (probeHoldState.ec) {
             ecPill.innerText = "⏸ In attesa: pompa di miscelazione" +
               (probeHoldState.sec > 0 ? " (" + probeHoldState.sec + " s)" : "");
+            ecPill.className = "indicator-pill warning";
+          } else if (ecPowerState.enabled &&
+                     (ecPowerState.state === 'measuring' ||
+                      ecPowerState.state === 'calibrating')) {
+            ecPill.innerText = ecPowerState.state === 'calibrating'
+              ? "⚡ Calibrazione EC in corso" : "⚡ Misura EC in corso";
+            ecPill.className = "indicator-pill";
+          } else if (ecPowerState.held) {
+            // Ultima misura vera tenuta tra le finestre EC: attenuata,
+            // nessun nuovo allarme soglia su un valore non rimisurato.
+            ecPill.innerText = ecPowerState.state === 'settling'
+              ? "⏸ Valore tenuto: assestamento sonda EC"
+              : ecPowerState.state === 'waiting_pump'
+                ? "⏸ Valore tenuto: in attesa pompa di miscelazione"
+                : "⏸ Valore tenuto: prossima misura tra " +
+                  ecPowerState.nextSec + " s";
             ecPill.className = "indicator-pill warning";
           } else if (data.ec_ok === false) {
             if (ecDisplayEl) ecDisplayEl.innerText = '--';
@@ -3257,7 +3425,11 @@
 
         // Scheda Calibrazione
         const calibEcEl = document.getElementById('calib-ec-reading');
-        if (calibEcEl) calibEcEl.innerText = ec_uS.toFixed(0) + ' µS/cm';
+        if (calibEcEl) {
+          calibEcEl.innerText = ec_uS.toFixed(0) + ' µS/cm' +
+            (ecPowerState.held ? ' ⏸ (ultima misura)' : '');
+          calibEcEl.style.opacity = ecPowerState.held ? '0.55' : '1';
+        }
         const calibEcMsEl = document.getElementById('calib-ec-ms');
         if (calibEcMsEl) calibEcMsEl.innerText = ec_mS.toFixed(2) + ' mS/cm';
         const calibEcPpmEl = document.getElementById('calib-ec-ppm');
@@ -3389,7 +3561,8 @@
         addDataPoint(timeStr,
           (data.temp_ok === false) ? null : data.temp,
           (data.ph_ok === false || data.ph_hold === true || data.ph_valid === false) ? null : data.ph,
-          (data.ec_ok === false || data.ec_hold === true || data.ec_valid === false) ? null : data.ec,
+          (data.ec_ok === false || data.ec_hold === true || data.ec_valid === false ||
+           data.ec_held === true) ? null : data.ec,
           (data.wl_ok === false || data.waterLevel === undefined) ? null
             : Math.min(Math.max(Number(data.waterLevel), 0), 100));
       }
@@ -3981,8 +4154,14 @@
       const key = phPointKey(pointVal);
       if (probeHoldState.ph) {
         const st = document.getElementById('calib-ph-status-' + key);
-        if (st) { st.style.color = '#f87171'; st.innerText = '⏸ Calibrazione sospesa: pompa di miscelazione attiva o in assestamento. Riprova a pompa ferma da oltre 60 s.'; }
-        alert("Calibrazione pH sospesa: la pompa di miscelazione è attiva o in assestamento. Riprova a pompa ferma da oltre 60 secondi.");
+        if (probeHoldState.reason === 'ec') {
+          const wait = probeHoldState.sec > 0 ? ' Riprova tra circa ' + probeHoldState.sec + ' s.' : ' Riprova tra qualche secondo.';
+          if (st) { st.style.color = '#f87171'; st.innerText = '⏸ Calibrazione sospesa: misura EC a comando in corso (pH in pausa).' + wait; }
+          alert("Calibrazione pH sospesa: è in corso la finestra di misura EC a comando e la lettura pH è in pausa." + wait);
+        } else {
+          if (st) { st.style.color = '#f87171'; st.innerText = '⏸ Calibrazione sospesa: pompa di miscelazione attiva o in assestamento. Riprova a pompa ferma da oltre 60 s.'; }
+          alert("Calibrazione pH sospesa: la pompa di miscelazione è attiva o in assestamento. Riprova a pompa ferma da oltre 60 secondi.");
+        }
         return;
       }
       phVoltageDirty[key] = false;
@@ -4027,6 +4206,14 @@
         alert("Calibrazione EC sospesa: la pompa di miscelazione è attiva o in assestamento. Riprova a pompa ferma da oltre 60 secondi.");
         return;
       }
+      if (ecPowerState.enabled && ecPowerState.state === 'calibrating') {
+        alert("Calibrazione EC già in corso: la sonda è accesa e si sta assestando. Attendi che finisca.");
+        return;
+      }
+      if (ecPowerState.enabled && ecPowerState.state === 'measuring') {
+        alert("Misura EC in corso in questo momento: riprova la calibrazione tra qualche secondo.");
+        return;
+      }
       const stdUS = parseFloat(document.getElementById('calib-ec-standard').value);
       if (isNaN(stdUS) || stdUS <= 0 || stdUS > 100000) {
         alert("Inserisci un valore di calibrazione EC valido in µS/cm (es. 1413)!");
@@ -4034,7 +4221,13 @@
       }
       const stdMS = stdUS / 1000;
       sendCommand({ action: "calibrate_ec", standardValue: stdMS });
-      alert(`Calibrazione EC con standard ${stdUS} µS/cm (${stdMS.toFixed(3)} mS/cm) inviata all'ESP32!`);
+      if (ecPowerState.enabled) {
+        alert(`Calibrazione EC con standard ${stdUS} µS/cm inviata!\n\n` +
+              `Accensione a comando attiva: il firmware accende la sonda EC e la lascia assestare da solo (circa ${ecPowerState.settleSec} s) prima di acquisire. ` +
+              `Attendi la fine della calibrazione senza scollegare la sonda; nel frattempo la lettura pH resta in pausa.`);
+      } else {
+        alert(`Calibrazione EC con standard ${stdUS} µS/cm (${stdMS.toFixed(3)} mS/cm) inviata all'ESP32!`);
+      }
     }
 
     function setTempTarget(val) {
@@ -4217,6 +4410,71 @@
       document.getElementById('upd-status').innerText = token
         ? 'Token inviato all\'ESP32, in attesa di conferma...'
         : 'Rimozione token inviata all\'ESP32...';
+    }
+
+    function markEcPowerDirty() {
+      ecPowerDirty = true;
+      const st = document.getElementById('ec-power-status');
+      if (st) {
+        st.style.color = 'var(--text-muted)';
+        st.innerText = 'Modifiche non salvate: premi Salva accensione EC.';
+      }
+    }
+
+    function saveEcPowerConfig() {
+      const enabled = document.getElementById('ec-power-enabled').checked;
+      const pin = parseInt(document.getElementById('ec-power-pin').value, 10);
+      const intervalSec = parseInt(document.getElementById('ec-power-interval').value, 10);
+      const settleSec = parseInt(document.getElementById('ec-power-settle').value, 10);
+      const phPauseSec = parseInt(document.getElementById('ec-power-ph-pause').value, 10);
+      const st = document.getElementById('ec-power-status');
+      const fail = (msg) => {
+        if (st) { st.style.color = '#f87171'; st.innerText = '✗ ' + msg; }
+        alert(msg);
+      };
+      if (EC_POWER_SAFE_PINS.indexOf(pin) < 0) {
+        fail('GPIO non ammesso per il gate P-MOSFET: scegli uno tra ' +
+             EC_POWER_SAFE_PINS.join(', ') + '.');
+        return;
+      }
+      if (![intervalSec, settleSec, phPauseSec].every(isFinite)) {
+        fail('Inserisci valori numerici validi per intervallo, assestamento e pausa pH.');
+        return;
+      }
+      if (intervalSec < 30 || intervalSec > 3600) {
+        fail("L'attesa tra misure EC deve essere tra 30 e 3600 secondi.");
+        return;
+      }
+      if (settleSec < 1 || settleSec > 30) {
+        fail("L'assestamento dopo l'accensione deve essere tra 1 e 30 secondi.");
+        return;
+      }
+      if (phPauseSec < 0 || phPauseSec > 120) {
+        fail('La pausa pH dopo la misura EC deve essere tra 0 e 120 secondi.');
+        return;
+      }
+      if (enabled) {
+        const clash = (currentPots || []).find(p => Number(p.pin) === pin);
+        if (clash) {
+          fail('GPIO ' + pin + ' è già usato da "' + (clash.name || 'una valvola/pompa') +
+               '": scegli un GPIO libero per il gate P-MOSFET.');
+          return;
+        }
+        if (!confirm('Abilitare l\'accensione EC a comando su GPIO ' + pin + '?\n\n' +
+                     'Conferma solo se hai già montato il P-MOSFET high-side in serie ' +
+                     'al VCC della sonda EC (gate sul GPIO scelto, EC spenta a riposo). ' +
+                     'Senza cablaggio la sonda non si spegne e la lettura EC/pH può risultare falsata.')) {
+          return;
+        }
+      }
+      ecPowerDirty = false;
+      sendCommand({ action: "save_ec_power_config", enabled: enabled, pin: pin,
+                    intervalSec: intervalSec, settleSec: settleSec,
+                    phPauseSec: phPauseSec });
+      if (st) {
+        st.style.color = 'var(--text-muted)';
+        st.innerText = 'Configurazione inviata all\'ESP32: in attesa di conferma dalla telemetria…';
+      }
     }
 
     function saveMqttConfig() {
