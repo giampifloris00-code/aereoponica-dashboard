@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login EMQX + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: 23b9beb586bd350f292b2d8e08c8fc296168c31f4da1e4f1e75fbd63c8da3022
+     sha256 sorgente locale: 8110fb1cde39bc382aa449980ac005968780ca9afdb644bb6aea325cb0ae9f82
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -1829,18 +1829,25 @@
         </p>
         <div style="background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.45); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; font-size: 0.83rem; color: #fecaca;">
           ⚠️ <b>Serve prima il cablaggio:</b> non abilitare finché non hai montato un
-          <b>P-MOSFET high-side in serie al VCC della sonda EC</b>, con il gate pilotato dal
-          GPIO scelto qui sotto, in modo che a riposo la sonda EC sia davvero spenta.
-          Senza MOSFET la funzione non spegne nulla. Verifica anche che il GPIO scelto sia
+          <b>interruttore in serie al VCC della sonda EC</b> (P-MOSFET, transistor PNP o
+          canale relè libero con contatti COM/NO), comandato dal GPIO scelto qui sotto,
+          in modo che a riposo la sonda EC sia davvero spenta. Scegli sotto il tipo giusto:
+          con la polarità sbagliata la sonda resterebbe accesa a riposo e si spegnerebbe
+          proprio durante la misura. Verifica anche che il GPIO scelto sia
           libero (non usato da valvole, pompe o altre sonde).
-          Attenzione: con il MOSFET cablato ma funzione disabilitata, la sonda EC resta
+          Attenzione: con l'interruttore cablato ma funzione disabilitata, la sonda EC resta
           spenta in permanenza e la lettura EC andrà in guasto: abilita la funzione
           subito dopo il cablaggio, oppure ricollega il VCC EC diretto finché non la usi.
         </div>
         <div class="stat-row"><span>Stato live:</span><b id="ec-power-live">--</b></div>
         <div class="form-group" style="margin-top: 10px;"><label style="display: flex; align-items: center; gap: 8px;">
           <input type="checkbox" id="ec-power-enabled" onchange="markEcPowerDirty()"> Abilita accensione EC a comando</label></div>
-        <div class="form-group"><label>GPIO gate P-MOSFET (uscita):</label>
+        <div class="form-group"><label>Tipo di interruttore EC:</label>
+          <select id="ec-power-type" class="form-input" onchange="markEcPowerDirty()">
+            <option value="low" selected>P-MOSFET / PNP / relè attivo basso (basso = EC accesa)</option>
+            <option value="high">Relè attivo alto (alto = EC accesa)</option>
+          </select></div>
+        <div class="form-group"><label>GPIO comando interruttore EC (uscita):</label>
           <select id="ec-power-pin" class="form-input" onchange="markEcPowerDirty()">
             <option value="26" selected>GPIO 26 (default)</option>
             <option value="13">GPIO 13</option>
@@ -2629,7 +2636,7 @@
     // Accensione EC a comando (v1.3.0): config + stato live da telemetria.
     // ec_held = valore EC tenuto tra le misure (ultima misura vera);
     // ec_hold resta solo l'hold da pompa di miscelazione.
-    let ecPowerState = { enabled: false, pin: 26, intervalSec: 60,
+    let ecPowerState = { enabled: false, activeHigh: false, pin: 26, intervalSec: 60,
                          settleSec: 5, phPauseSec: 10, on: false,
                          state: 'disabled', nextSec: 0, held: false,
                          ageSec: null };
@@ -3251,6 +3258,7 @@
         };
         ecPowerState = {
           enabled: data.ec_power_enabled === true,
+          activeHigh: data.ec_power_active_high === true,
           pin: numOr(data.ec_power_pin, ecPowerState.pin),
           intervalSec: numOr(data.ec_power_interval_sec, ecPowerState.intervalSec),
           settleSec: numOr(data.ec_power_settle_sec, ecPowerState.settleSec),
@@ -3270,6 +3278,7 @@
           };
           const enEl = document.getElementById('ec-power-enabled');
           if (enEl && document.activeElement !== enEl) enEl.checked = ecPowerState.enabled;
+          setEcIfIdle('ec-power-type', ecPowerState.activeHigh ? 'high' : 'low');
           setEcIfIdle('ec-power-pin', ecPowerState.pin);
           setEcIfIdle('ec-power-interval', ecPowerState.intervalSec);
           setEcIfIdle('ec-power-settle', ecPowerState.settleSec);
@@ -4423,6 +4432,7 @@
 
     function saveEcPowerConfig() {
       const enabled = document.getElementById('ec-power-enabled').checked;
+      const activeHigh = document.getElementById('ec-power-type').value === 'high';
       const pin = parseInt(document.getElementById('ec-power-pin').value, 10);
       const intervalSec = parseInt(document.getElementById('ec-power-interval').value, 10);
       const settleSec = parseInt(document.getElementById('ec-power-settle').value, 10);
@@ -4433,7 +4443,7 @@
         alert(msg);
       };
       if (EC_POWER_SAFE_PINS.indexOf(pin) < 0) {
-        fail('GPIO non ammesso per il gate P-MOSFET: scegli uno tra ' +
+        fail('GPIO non ammesso per il comando EC: scegli uno tra ' +
              EC_POWER_SAFE_PINS.join(', ') + '.');
         return;
       }
@@ -4457,18 +4467,21 @@
         const clash = (currentPots || []).find(p => Number(p.pin) === pin);
         if (clash) {
           fail('GPIO ' + pin + ' è già usato da "' + (clash.name || 'una valvola/pompa') +
-               '": scegli un GPIO libero per il gate P-MOSFET.');
+               '": scegli un GPIO libero per il comando EC.');
           return;
         }
         if (!confirm('Abilitare l\'accensione EC a comando su GPIO ' + pin + '?\n\n' +
-                     'Conferma solo se hai già montato il P-MOSFET high-side in serie ' +
-                     'al VCC della sonda EC (gate sul GPIO scelto, EC spenta a riposo). ' +
+                     'Conferma solo se hai già montato l\'interruttore in serie ' +
+                     'al VCC della sonda EC (comando sul GPIO scelto, tipo ' +
+                     (activeHigh ? 'relè attivo alto' : 'P-MOSFET/PNP/relè attivo basso') +
+                     ', EC spenta a riposo). ' +
                      'Senza cablaggio la sonda non si spegne e la lettura EC/pH può risultare falsata.')) {
           return;
         }
       }
       ecPowerDirty = false;
-      sendCommand({ action: "save_ec_power_config", enabled: enabled, pin: pin,
+      sendCommand({ action: "save_ec_power_config", enabled: enabled,
+                    activeHigh: activeHigh, pin: pin,
                     intervalSec: intervalSec, settleSec: settleSec,
                     phPauseSec: phPauseSec });
       if (st) {
