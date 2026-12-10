@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login EMQX + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: 223d6a920b7f448353396763a45552388a81acc540c41946841e3ef9732f4a2c
+     sha256 sorgente locale: ccec0b169eaae704fff4077dedda89745c07a68fa9061745543d57f0320ef0f2
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -886,6 +886,31 @@
         </div>
       </div>
 
+      <!-- CLIMA MARS HYDRO iCONTROL (sola lettura, v1.5.0) -->
+      <div class="card" id="mh-climate-card" style="margin-bottom: 25px; --card-accent: var(--accent-green);">
+        <div class="card-header">
+          <span class="card-title">🌡️ Clima iControl (Mars Hydro)</span>
+          <span class="indicator-pill" id="mh-pill">Non configurato</span>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-top: 10px;">
+          <div><div style="color: var(--text-muted); font-size: 0.8rem;">Temperatura aria</div>
+            <b style="font-size: 1.5rem;" id="mh-temp">--</b> <span>°C</span></div>
+          <div><div style="color: var(--text-muted); font-size: 0.8rem;">Umidità aria</div>
+            <b style="font-size: 1.5rem;" id="mh-humi">--</b> <span>%</span></div>
+          <div><div style="color: var(--text-muted); font-size: 0.8rem;">VPD</div>
+            <b style="font-size: 1.5rem;" id="mh-vpd">--</b> <span>kPa</span></div>
+          <div><div style="color: var(--text-muted); font-size: 0.8rem;">CO₂</div>
+            <b style="font-size: 1.5rem;" id="mh-co2">--</b> <span>ppm</span></div>
+          <div><div style="color: var(--text-muted); font-size: 0.8rem;">PPFD</div>
+            <b style="font-size: 1.5rem;" id="mh-ppfd">--</b> <span>µmol/m²/s</span></div>
+          <div><div style="color: var(--text-muted); font-size: 0.8rem;">Substrato T / umidità / EC</div>
+            <b style="font-size: 1.1rem;" id="mh-soil">--</b></div>
+        </div>
+        <div id="mh-meta" style="color: var(--text-muted); font-size: 0.83rem; margin-top: 10px;">
+          Sola lettura dal cloud MarsPro: configura email e password in Configurazione → Mars Hydro iControl.
+        </div>
+      </div>
+
       <div class="card" style="margin-bottom: 25px;">
         <div class="card-header">
           <span class="card-title">🪴 Stato Rapido Vasi di Coltivazione</span>
@@ -1741,7 +1766,33 @@
         </div>
       </div>
 
-      <!-- 9. ACCENSIONE SONDA EC A COMANDO (solo locale) -->
+      <!-- 9. MARS HYDRO iCONTROL SOLA LETTURA (solo locale) -->
+      <div class="card" style="margin-top: 20px;">
+        <div class="card-header"><span class="card-title">🌡️ Mars Hydro iControl (sola lettura)</span></div>
+        <div class="stat-row"><span>Stato:</span><b id="mh-status">--</b></div>
+        <div class="stat-row"><span>Controller:</span><b id="mh-device">--</b></div>
+        <p style="color: var(--text-muted); font-size: 0.85rem; margin: 10px 0;">
+          Mostra temperatura, umidità, VPD, CO₂, PPFD e substrato dell'iControl
+          nella card Clima, leggendo il cloud <b>MarsPro</b> (integrazione non
+          ufficiale, <b>sola lettura</b>: nessun comando verso iControl, luci o
+          ventole). Il dato cloud si aggiorna circa ogni 5 minuti. Email e
+          password MarsPro vengono salvate solo nella memoria dell'ESP32, non
+          vengono mai mostrate e si impostano solo da questa dashboard locale.
+          Lascia la password vuota per mantenere quella già salvata.
+        </p>
+        <div class="form-group"><label>Email account MarsPro:</label>
+          <input type="email" id="mh-email" class="form-input" placeholder="email MarsPro" autocomplete="off"></div>
+        <div class="form-group"><label>Password MarsPro:</label>
+          <input type="password" id="mh-pass" class="form-input" placeholder="••••••••" autocomplete="off"></div>
+        <div class="form-group"><label style="display: flex; align-items: center; gap: 8px;">
+          <input type="checkbox" id="mh-enabled"> Abilita lettura iControl</label></div>
+        <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+          <button class="btn btn-primary" onclick="saveMhConfig()">💾 Salva e Collega</button>
+          <button class="btn btn-outline" onclick="clearMhConfig()">🗑️ Rimuovi Credenziali</button>
+        </div>
+      </div>
+
+      <!-- 10. ACCENSIONE SONDA EC A COMANDO (solo locale) -->
       <div class="card" style="margin-top: 20px; --card-accent: var(--accent-amber);">
         <div class="card-header">
           <span class="card-title">⚡ Accensione sonda EC a comando</span>
@@ -1835,6 +1886,7 @@
     var LOCAL_ONLY_ACTIONS = [
       'save_wifi_config', 'save_valve_pins', 'save_pin_config',
       'save_github_token', 'save_mqtt_config', 'save_ec_power_config',
+      'save_mh_config',
       'reboot_esp32'
     ];
     // Card della scheda Configurazione da nascondere da remoto
@@ -1845,7 +1897,8 @@
       'Assegnazione Uscite Valvole',
       'Strumenti di Manutenzione',
       'Accesso Remoto (EMQX Cloud)',
-      'Accensione sonda EC a comando'
+      'Accensione sonda EC a comando',
+      'Mars Hydro iControl (sola lettura)'
     ];
 
     var transport = {
@@ -3091,6 +3144,42 @@
       if (data.mqtt_pass_set !== undefined) {
         document.getElementById('mqtt-pass').placeholder =
           data.mqtt_pass_set ? '•••••••• (salvata: lascia vuoto per mantenerla)' : 'password EMQX';
+      }
+      // Mars Hydro iControl sola lettura (v1.5.0): card clima + stato
+      // config (mai la password in telemetria).
+      if (data.mh_status !== undefined) {
+        const fmtMh = (v, dec) => (v === null || v === undefined || !isFinite(Number(v)))
+          ? '--' : Number(v).toFixed(dec);
+        document.getElementById('mh-temp').innerText = fmtMh(data.mh_temp, 1);
+        document.getElementById('mh-humi').innerText = fmtMh(data.mh_humi, 1);
+        document.getElementById('mh-vpd').innerText = fmtMh(data.mh_vpd, 2);
+        document.getElementById('mh-co2').innerText = fmtMh(data.mh_co2, 0);
+        document.getElementById('mh-ppfd').innerText = fmtMh(data.mh_ppfd, 0);
+        const soilParts = [];
+        if (data.mh_temp_soil !== null && data.mh_temp_soil !== undefined) soilParts.push(fmtMh(data.mh_temp_soil, 1) + ' °C');
+        if (data.mh_humi_soil !== null && data.mh_humi_soil !== undefined) soilParts.push(fmtMh(data.mh_humi_soil, 1) + ' %');
+        if (data.mh_ec_soil !== null && data.mh_ec_soil !== undefined) soilParts.push(fmtMh(data.mh_ec_soil, 2) + ' mS/cm');
+        document.getElementById('mh-soil').innerText = soilParts.length ? soilParts.join(' · ') : '--';
+        const pill = document.getElementById('mh-pill');
+        if (!data.mh_enabled) { pill.innerText = 'Disattivato'; pill.className = 'indicator-pill'; }
+        else if (data.mh_online) { pill.innerText = '🟢 Online'; pill.className = 'indicator-pill'; }
+        else { pill.innerText = '⚪ Dato vecchio/assente'; pill.className = 'indicator-pill warning'; }
+        let meta = data.mh_status || '';
+        if (data.mh_device) meta += ' · ' + data.mh_device +
+          (data.mh_serial_tail ? ' (…' + data.mh_serial_tail + ')' : '');
+        if (data.mh_data_time) meta += ' · dato delle ' + data.mh_data_time;
+        if (data.mh_age_sec !== undefined && data.mh_age_sec >= 0) {
+          const ageMin = Math.round(data.mh_age_sec / 60);
+          meta += ageMin <= 1 ? ' · aggiornato ora' : ' · circa ' + ageMin + ' min fa';
+        }
+        document.getElementById('mh-meta').innerText = meta;
+        document.getElementById('mh-status').innerText =
+          (data.mh_online ? '🟢 ' : '⚪ ') + (data.mh_status || '--');
+        document.getElementById('mh-device').innerText = data.mh_device
+          ? data.mh_device + (data.mh_serial_tail ? ' (…' + data.mh_serial_tail + ')' : '')
+          : '--';
+        const mhCb = document.getElementById('mh-enabled');
+        if (mhCb && document.activeElement !== mhCb) mhCb.checked = !!data.mh_enabled;
       }
       // Soglie allarme salvate sul firmware (th_*): popolano i campi cfg-* e
       // guidano gli allarmi visivi. EC in mS/cm nel protocollo, uS/cm in UI.
@@ -4449,6 +4538,28 @@
         document.getElementById('mqtt-pass').value = '';
         document.getElementById('mqtt-user').value = '';
         document.getElementById('mqtt-enabled').checked = false;
+      }
+    }
+
+    function saveMhConfig() {
+      const email = document.getElementById('mh-email').value.trim();
+      const passEl = document.getElementById('mh-pass');
+      const enabled = document.getElementById('mh-enabled').checked;
+      if (enabled && !email) {
+        alert("Per abilitare la lettura iControl serve l'email MarsPro.");
+        return;
+      }
+      sendCommand({ action: "save_mh_config", email: email, pass: passEl.value, enabled: enabled });
+      passEl.value = '';  // non lasciare la password nel campo
+      document.getElementById('mh-status').innerText = 'Configurazione inviata all\'ESP32...';
+    }
+
+    function clearMhConfig() {
+      if (confirm("Rimuovere email e password MarsPro dall'ESP32 e disabilitare la lettura iControl?")) {
+        sendCommand({ action: "save_mh_config", clear: true });
+        document.getElementById('mh-pass').value = '';
+        document.getElementById('mh-email').value = '';
+        document.getElementById('mh-enabled').checked = false;
       }
     }
 
