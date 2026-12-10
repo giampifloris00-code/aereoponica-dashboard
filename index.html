@@ -1,319 +1,3778 @@
 <!DOCTYPE html>
+<!-- ============================================================
+     FILE GENERATO da tools/build_remote.py - NON MODIFICARE A MANO.
+     Dashboard remota = dashboard locale (web_dashboard.h) +
+     login EMQX + shim di trasporto MQTT. Per aggiornarla:
+       python tools/build_remote.py
+     sha256 sorgente locale: 2b6b367dd82f41714d3417cd7ccc09fbe04793c2aa8107bbc53a041150303f75
+     Nessuna credenziale in questo file: le inserisce l'utente
+     e restano solo nel localStorage del suo browser.
+     ============================================================ -->
 <html lang="it">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Aeroponica — Dashboard Remota</title>
-<!-- Dashboard remota autonoma: si collega a EMQX Cloud via MQTT over
-     WebSocket (WSS 8084, path /mqtt). Nessuna credenziale nel file:
-     utente/password li inserisce l'utente e restano solo nel
-     localStorage di questo browser. La pagina puo' stare su un hosting
-     statico qualsiasi: senza credenziali EMQX non mostra ne' comanda nulla. -->
-<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
-<style>
-  :root {
-    --bg-color: #0b111e;
-    --card-bg: rgba(22, 32, 51, 0.85);
-    --card-border: rgba(45, 62, 94, 0.6);
-    --text-main: #f1f5f9;
-    --text-muted: #94a3b8;
-    --accent-green: #10b981;
-    --accent-cyan: #06b6d4;
-    --accent-blue: #3b82f6;
-    --accent-amber: #f59e0b;
-    --accent-rose: #f43f5e;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    background: var(--bg-color); color: var(--text-main);
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    padding: 16px; max-width: 720px; margin: 0 auto;
-  }
-  header { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
-  h1 { font-size: 1.25rem; }
-  .pill { padding: 4px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 700; background: rgba(148,163,184,.15); color: var(--text-muted); }
-  .pill.ok { background: rgba(16,185,129,.18); color: #34d399; }
-  .pill.bad { background: rgba(244,63,94,.18); color: #fb7185; }
-  .card { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
-  .card-title { font-weight: 700; margin-bottom: 10px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
-  .sensor { background: rgba(11,17,30,.5); border: 1px solid var(--card-border); border-radius: 10px; padding: 12px; text-align: center; }
-  .sensor .label { color: var(--text-muted); font-size: 0.8rem; }
-  .sensor .value { font-size: 1.5rem; font-weight: 800; margin: 4px 0; }
-  .sensor .unit { color: var(--text-muted); font-size: 0.8rem; }
-  .fault { color: #fb7185; font-size: 0.8rem; font-weight: 700; }
-  label { display: block; color: var(--text-muted); font-size: 0.85rem; margin: 12px 0 4px; }
-  input { width: 100%; padding: 11px; border-radius: 9px; border: 1px solid var(--card-border);
-          background: rgba(11,17,30,.6); color: var(--text-main); font-size: 1rem; }
-  .btn { border: 0; border-radius: 9px; padding: 11px 16px; font-weight: 700; cursor: pointer; font-size: 0.95rem; }
-  .btn-primary { background: var(--accent-green); color: #04241a; width: 100%; margin-top: 16px; }
-  .btn-blue { background: var(--accent-blue); color: #fff; }
-  .btn-amber { background: var(--accent-amber); color: #2a1a00; }
-  .btn-rose { background: var(--accent-rose); color: #fff; }
-  .btn-outline { background: transparent; border: 1px solid var(--card-border); color: var(--text-main); }
-  .btn:disabled { opacity: .45; cursor: not-allowed; }
-  .row { display: flex; gap: 10px; flex-wrap: wrap; }
-  .row .btn { flex: 1; min-width: 130px; }
-  .pot { border-top: 1px solid var(--card-border); padding: 12px 0; }
-  .pot:first-of-type { border-top: 0; }
-  .pot-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .pot-name { font-weight: 700; }
-  .pot-meta { color: var(--text-muted); font-size: 0.82rem; margin: 4px 0 10px; }
-  .pot .row .btn { padding: 9px 10px; font-size: 0.88rem; min-width: 100px; }
-  .muted { color: var(--text-muted); font-size: 0.85rem; }
-  #banner { display: none; border-radius: 10px; padding: 12px; margin-bottom: 14px; font-weight: 600;
-            background: rgba(245,158,11,.15); border: 1px solid rgba(245,158,11,.5); color: #fbbf24; }
-  #login-error { color: #fb7185; margin-top: 10px; font-size: 0.9rem; display: none; }
-</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aeroponica ESP32 - Dashboard Remota</title>
+  <!-- Chart.js da CDN (versione pinnata). Se non raggiungibile (offline / Access Point ESP32)
+       la dashboard funziona comunque: vedi guard in initChart(). -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- MQTT.js da CDN (versione pinnata): trasporto remoto EMQX. -->
+  <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+  <style>
+    :root {
+      --bg-color: #0b111e;
+      --card-bg: rgba(22, 32, 51, 0.85);
+      --card-border: rgba(45, 62, 94, 0.6);
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent-green: #10b981;
+      --accent-green-glow: rgba(16, 185, 129, 0.25);
+      --accent-cyan: #06b6d4;
+      --accent-cyan-glow: rgba(6, 182, 212, 0.25);
+      --accent-blue: #3b82f6;
+      --accent-amber: #f59e0b;
+      --accent-amber-glow: rgba(245, 158, 11, 0.25);
+      --accent-rose: #f43f5e;
+      --valve-off: #334155;
+      --radius: 16px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+    }
+
+    body {
+      background-color: var(--bg-color);
+      background-image: 
+        radial-gradient(at 0% 0%, rgba(16, 185, 129, 0.12) 0px, transparent 50%),
+        radial-gradient(at 100% 100%, rgba(6, 182, 212, 0.1) 0px, transparent 50%);
+      color: var(--text-main);
+      min-height: 100vh;
+      padding: 20px;
+    }
+
+    .container {
+      max-width: 1280px;
+      margin: 0 auto;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 15px;
+      margin-bottom: 20px;
+      padding-bottom: 15px;
+      border-bottom: 1px solid var(--card-border);
+    }
+
+    .logo-area {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .logo-icon {
+      width: 44px;
+      height: 44px;
+      background: linear-gradient(135deg, #10b981, #06b6d4);
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      box-shadow: 0 4px 15px var(--accent-green-glow);
+    }
+
+    .logo-text h1 {
+      font-size: 1.45rem;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+      background: linear-gradient(90deg, #34d399, #38bdf8);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .logo-text p {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+
+    .header-status {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 20px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      background: rgba(30, 41, 59, 0.8);
+      border: 1px solid var(--card-border);
+    }
+
+    .status-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background-color: var(--accent-rose);
+      box-shadow: 0 0 8px var(--accent-rose);
+      transition: background-color 0.3s, box-shadow 0.3s;
+    }
+
+    .status-dot.connected {
+      background-color: var(--accent-green);
+      box-shadow: 0 0 8px var(--accent-green);
+    }
+
+    .tabs-nav {
+      display: flex;
+      gap: 8px;
+      background: rgba(15, 23, 42, 0.7);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      padding: 6px;
+      margin-bottom: 25px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .tabs-nav::-webkit-scrollbar {
+      display: none;
+    }
+
+    .tab-btn {
+      flex: 1;
+      min-width: 130px;
+      padding: 10px 16px;
+      border-radius: 10px;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: all 0.25s ease;
+      white-space: nowrap;
+    }
+
+    .tab-btn:hover {
+      color: var(--text-main);
+      background: rgba(255, 255, 255, 0.04);
+    }
+
+    .tab-btn.active {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.2), rgba(6, 182, 212, 0.2));
+      color: #38bdf8;
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      box-shadow: 0 2px 12px var(--accent-cyan-glow);
+    }
+
+    .tab-pane {
+      display: none;
+      animation: fadeIn 0.3s ease;
+    }
+
+    .tab-pane.active {
+      display: block;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .dashboard-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 20px;
+      margin-bottom: 25px;
+    }
+
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: var(--radius);
+      padding: 20px;
+      backdrop-filter: blur(12px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: linear-gradient(90deg, transparent, var(--card-accent, transparent), transparent);
+    }
+
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+    }
+
+    .card-title {
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .card-value-group {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .card-value {
+      font-size: 2.8rem;
+      font-weight: 700;
+      color: var(--text-main);
+      line-height: 1;
+    }
+
+    .card-unit {
+      font-size: 1.1rem;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    .range-bar {
+      width: 100%;
+      height: 8px;
+      background: #1e293b;
+      border-radius: 4px;
+      overflow: hidden;
+      margin-top: 10px;
+      position: relative;
+    }
+
+    .range-fill {
+      height: 100%;
+      border-radius: 4px;
+      transition: width 0.4s ease, background-color 0.4s ease;
+      background: var(--accent-green);
+    }
+
+    .range-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      margin-top: 6px;
+    }
+
+    .indicator-pill {
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 12px;
+      background: rgba(16, 185, 129, 0.15);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.3);
+    }
+
+    .indicator-pill.warning {
+      background: rgba(245, 158, 11, 0.15);
+      color: #fbbf24;
+      border-color: rgba(245, 158, 11, 0.3);
+    }
+
+    .indicator-pill.danger {
+      background: rgba(244, 63, 94, 0.15);
+      color: #fb7185;
+      border-color: rgba(244, 63, 94, 0.3);
+    }
+
+    .pots-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 20px;
+      margin-bottom: 25px;
+    }
+
+    .pot-card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: var(--radius);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      transition: all 0.3s ease;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .pot-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 4px;
+      height: 100%;
+      background: #334155;
+      transition: background-color 0.3s ease;
+    }
+
+    .pot-card.spraying {
+      border-color: rgba(16, 185, 129, 0.7);
+      background: rgba(16, 185, 129, 0.08);
+      box-shadow: 0 0 24px rgba(16, 185, 129, 0.2);
+    }
+
+    .pot-card.spraying::before {
+      background: var(--accent-green);
+      box-shadow: 0 0 12px var(--accent-green);
+    }
+
+    .pot-card.paused::before {
+      background: var(--accent-cyan);
+    }
+
+    .pot-card.disabled::before {
+      background: var(--accent-rose);
+    }
+
+    .pot-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    .pot-title {
+      font-weight: 700;
+      font-size: 1.15rem;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .pot-valve-badge {
+      font-size: 0.75rem;
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      background: #1e293b;
+      color: var(--text-muted);
+      transition: all 0.25s;
+    }
+
+    .pot-card.spraying .pot-valve-badge {
+      background: var(--accent-green);
+      color: #0b111e;
+      box-shadow: 0 0 10px var(--accent-green-glow);
+    }
+
+    .pot-timer-box {
+      background: rgba(15, 23, 42, 0.7);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 12px;
+      text-align: center;
+      margin: 12px 0;
+    }
+
+    .pot-timer-state {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      font-weight: 600;
+      margin-bottom: 2px;
+    }
+
+    .pot-countdown {
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: var(--accent-cyan);
+    }
+
+    .pot-card.spraying .pot-countdown {
+      color: var(--accent-green);
+      animation: pulse 1s infinite alternate;
+    }
+
+    @keyframes pulse {
+      from { transform: scale(1); }
+      to { transform: scale(1.04); }
+    }
+
+    .valve-detail-card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: var(--radius);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .valve-flow-indicator {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px;
+      background: rgba(15, 23, 42, 0.6);
+      border-radius: 10px;
+      border: 1px solid var(--card-border);
+    }
+
+    .valve-icon-big {
+      font-size: 2rem;
+      filter: grayscale(1);
+      transition: filter 0.3s;
+    }
+
+    .valve-detail-card.active .valve-icon-big {
+      filter: grayscale(0);
+      animation: waterDrop 1s infinite;
+    }
+
+    @keyframes waterDrop {
+      0% { transform: translateY(0); }
+      50% { transform: translateY(4px); }
+      100% { transform: translateY(0); }
+    }
+
+    .valve-action-buttons {
+      display: flex;
+      gap: 8px;
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+
+    .form-group label {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .form-input {
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid var(--card-border);
+      color: var(--text-main);
+      padding: 9px 12px;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    .form-input:focus {
+      border-color: var(--accent-cyan);
+    }
+
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 44px;
+      height: 24px;
+    }
+
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .slider {
+      position: absolute;
+      cursor: pointer;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background-color: var(--valve-off);
+      transition: .3s;
+      border-radius: 30px;
+    }
+
+    .slider:before {
+      position: absolute;
+      content: "";
+      height: 18px;
+      width: 18px;
+      left: 3px;
+      bottom: 3px;
+      background-color: white;
+      transition: .3s;
+      border-radius: 50%;
+    }
+
+    input:checked + .slider {
+      background-color: var(--accent-green);
+    }
+
+    input:checked + .slider:before {
+      transform: translateX(20px);
+    }
+
+    .btn {
+      padding: 9px 16px;
+      border-radius: 8px;
+      border: none;
+      font-weight: 600;
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: all 0.2s;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: white;
+      box-shadow: 0 4px 12px var(--accent-green-glow);
+    }
+
+    .btn-primary:hover {
+      opacity: 0.95;
+      transform: translateY(-1px);
+    }
+
+    .btn-outline {
+      background: transparent;
+      border: 1px solid var(--card-border);
+      color: var(--text-main);
+    }
+
+    .btn-outline:hover {
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    .btn-danger {
+      background: rgba(244, 63, 94, 0.15);
+      border: 1px solid rgba(244, 63, 94, 0.4);
+      color: #fb7185;
+    }
+
+    .btn-danger:hover {
+      background: rgba(244, 63, 94, 0.3);
+    }
+
+    .calib-card-3p {
+      background: rgba(15, 23, 42, 0.65);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .calib-badge-pill {
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 12px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .calib-badge-pill.neutral {
+      background: rgba(56, 189, 248, 0.15);
+      color: #38bdf8;
+      border: 1px solid rgba(56, 189, 248, 0.4);
+    }
+
+    .calib-badge-pill.acid {
+      background: rgba(244, 63, 94, 0.15);
+      color: #fb7185;
+      border: 1px solid rgba(244, 63, 94, 0.4);
+    }
+
+    .calib-badge-pill.alkaline {
+      background: rgba(168, 85, 247, 0.15);
+      color: #c084fc;
+      border: 1px solid rgba(168, 85, 247, 0.4);
+    }
+
+    .voltage-live-banner {
+      background: rgba(6, 182, 212, 0.1);
+      border: 1px solid rgba(6, 182, 212, 0.3);
+      border-radius: 12px;
+      padding: 16px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .voltage-display-big {
+      font-size: 1.8rem;
+      font-weight: 700;
+      font-family: monospace;
+      color: var(--accent-cyan);
+    }
+
+    .ec-live-banner {
+      background: rgba(245, 158, 11, 0.1);
+      border: 1px solid rgba(245, 158, 11, 0.3);
+      border-radius: 12px;
+      padding: 16px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .ec-display-big {
+      font-size: 1.8rem;
+      font-weight: 700;
+      font-family: monospace;
+      color: var(--accent-amber);
+    }
+
+    .stat-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 10px 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+      font-size: 0.9rem;
+    }
+
+    .chart-container {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: var(--radius);
+      padding: 20px;
+      margin-bottom: 25px;
+    }
+
+    .chart-wrapper {
+      position: relative;
+      height: 380px;
+      width: 100%;
+    }
+
+    footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      padding-top: 15px;
+      border-top: 1px solid var(--card-border);
+    }
+
+    .input-with-action {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .input-with-action .form-input {
+      width: 100%;
+      padding-right: 44px;
+    }
+
+    .input-action-btn {
+      position: absolute;
+      right: 8px;
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 1.15rem;
+      padding: 4px 6px;
+      border-radius: 6px;
+      transition: color 0.2s;
+    }
+
+    .input-action-btn:hover {
+      color: var(--text-main);
+    }
+
+    .extra-sensor-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px;
+      background: rgba(15, 23, 42, 0.65);
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      margin-bottom: 10px;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    @media (max-width: 768px) {
+      body { padding: 12px; }
+      .card-value { font-size: 2.2rem; }
+      .tab-btn { min-width: 110px; font-size: 0.82rem; padding: 8px 12px; }
+      .chart-wrapper { height: 280px; }
+    }
+
+    /* === Dashboard remota (generata da tools/build_remote.py) === */
+    #remote-login-overlay {
+      position: fixed; inset: 0; z-index: 1000;
+      background: rgba(4, 8, 16, 0.92);
+      display: flex; align-items: center; justify-content: center;
+      padding: 16px;
+    }
+    #remote-login-overlay .remote-login-card {
+      width: 100%; max-width: 420px;
+      background: var(--card-bg); border: 1px solid var(--card-border);
+      border-radius: var(--radius); padding: 24px;
+    }
+    #remote-login-overlay h2 { font-size: 1.2rem; margin-bottom: 8px; }
+    #remote-login-overlay p { color: var(--text-muted); font-size: 0.88rem; margin-bottom: 14px; }
+    #remote-login-overlay label { display: block; color: var(--text-muted); font-size: 0.85rem; margin: 12px 0 4px; }
+    #remote-login-error { color: #fb7185; font-size: 0.9rem; margin-top: 12px; display: none; }
+    #remote-offline-banner {
+      display: none; border-radius: 12px; padding: 12px 16px; margin-bottom: 16px;
+      font-weight: 600; background: rgba(245, 158, 11, 0.15);
+      border: 1px solid rgba(245, 158, 11, 0.55); color: #fbbf24;
+    }
+    .remote-local-only-note { color: var(--text-muted); font-size: 0.9rem; line-height: 1.55; }
+  </style>
 </head>
 <body>
-<header>
-  <h1>🌱 Aeroponica — Remoto</h1>
-  <span class="pill" id="conn-pill">Non connesso</span>
-</header>
 
-<div id="banner"></div>
-
-<!-- ACCESSO -->
-<div class="card" id="login-card">
-  <div class="card-title">🔐 Accesso EMQX Cloud</div>
-  <p class="muted">Inserisci le credenziali EMQX della dashboard remota. Restano salvate
-     solo in questo browser (localStorage), mai inviate altrove.</p>
-  <label for="login-host">Host EMQX</label>
-  <input id="login-host" type="text" autocomplete="off" value="ba1bcf61.aka.eu-central-1.emqxsl.com">
-  <label for="login-user">Utente</label>
-  <input id="login-user" type="text" autocomplete="username">
-  <label for="login-pass">Password</label>
-  <input id="login-pass" type="password" autocomplete="current-password">
-  <button class="btn btn-primary" id="login-btn" onclick="connectMqtt()">Collegati</button>
-  <div id="login-error"></div>
-</div>
-
-<!-- IMPIANTO -->
-<div id="plant" style="display:none">
-  <div class="card">
-    <div class="card-title">📟 Sensori <span class="muted" id="state-age"></span></div>
-    <div class="grid">
-      <div class="sensor"><div class="label">Temperatura</div><div class="value" id="s-temp">--</div><div class="unit">°C</div><div class="fault" id="s-temp-fault"></div></div>
-      <div class="sensor"><div class="label">pH</div><div class="value" id="s-ph">--</div><div class="unit">pH</div><div class="fault" id="s-ph-fault"></div></div>
-      <div class="sensor"><div class="label">EC</div><div class="value" id="s-ec">--</div><div class="unit">µS/cm</div><div class="fault" id="s-ec-fault"></div></div>
-      <div class="sensor"><div class="label">Livello acqua</div><div class="value" id="s-wl">--</div><div class="unit">%</div><div class="fault" id="s-wl-fault"></div></div>
+  <!-- === Dashboard remota: login EMQX (generato da tools/build_remote.py) === -->
+  <div id="remote-login-overlay">
+    <div class="remote-login-card">
+      <h2>🔐 Accesso remoto EMQX</h2>
+      <p>Dashboard identica a quella locale, collegata all'impianto tramite
+         EMQX Cloud. Usa l'utente EMQX <b>della dashboard</b> (non quello
+         dell'ESP32). Le credenziali restano salvate solo in questo browser.</p>
+      <label for="remote-login-host">Host EMQX</label>
+      <input type="text" id="remote-login-host" class="form-input" value="ba1bcf61.aka.eu-central-1.emqxsl.com" autocomplete="off">
+      <label for="remote-login-user">Utente EMQX (dashboard)</label>
+      <input type="text" id="remote-login-user" class="form-input" placeholder="es. dashboard-aereoponica" autocomplete="username">
+      <label for="remote-login-pass">Password EMQX</label>
+      <input type="password" id="remote-login-pass" class="form-input" placeholder="Password" autocomplete="current-password">
+      <button class="btn btn-primary" id="remote-login-btn" style="width: 100%; margin-top: 18px;">Connetti all'impianto</button>
+      <button class="btn btn-outline" id="remote-forget-btn" style="width: 100%; margin-top: 10px;">Dimentica credenziali salvate</button>
+      <div id="remote-login-error"></div>
     </div>
-    <p class="muted" style="margin-top:10px" id="plant-meta"></p>
   </div>
 
-  <div class="card">
-    <div class="card-title">🚿 Comandi rapidi</div>
-    <div class="row">
-      <button class="btn btn-blue" onclick="sprayAll()">Spruzza tutto (10 s)</button>
-      <button class="btn btn-rose" onclick="stopAll()">⛔ Stop tutto</button>
+  <div class="container">
+    <header>
+      <div class="logo-area">
+        <div class="logo-icon">🌱</div>
+        <div class="logo-text">
+          <h1>Aeroponica ESP32 - Multi-Scheda</h1>
+          <p>Modulo pH-4502C & Sonda TDS Meter V1.0 (EC µS/cm)</p>
+        </div>
+      </div>
+
+      <div class="header-status">
+        <div class="status-badge">
+          <span class="status-dot" id="ws-dot"></span>
+          <span id="ws-status">Connessione...</span>
+        </div>
+        <div class="status-badge" title="Uptime">
+          ⏱️ <span id="uptime-display">00:00:00</span>
+        </div>
+      </div>
+    </header>
+
+    <div id="remote-offline-banner"></div>
+
+    <nav class="tabs-nav">
+      <button class="tab-btn active" onclick="switchTab('dashboard')">📊 Dashboard</button>
+      <button class="tab-btn" onclick="switchTab('impianto')">🚰 Impianto</button>
+      <button class="tab-btn" onclick="switchTab('programmazione')">⏱️ Programmazione</button>
+      <button class="tab-btn" onclick="switchTab('grafici')">📈 Grafici</button>
+      <button class="tab-btn" onclick="switchTab('calibrazione')">🧪 Calibrazione</button>
+      <button class="tab-btn" onclick="switchTab('configurazione')">⚙️ Configurazione</button>
+    </nav>
+
+    <!-- SCHEDA 1: DASHBOARD -->
+    <div id="tab-dashboard" class="tab-pane active">
+      <div class="dashboard-grid">
+        <div class="card" style="--card-accent: var(--accent-cyan);">
+          <div class="card-header"><span class="card-title">🌡️ Temp. Soluzione</span><span class="indicator-pill" id="temp-pill">Ottimale</span></div>
+          <div class="card-value-group"><span class="card-value" id="val-temp">--.-</span><span class="card-unit">°C</span></div>
+          <div class="range-bar"><div class="range-fill" id="temp-bar" style="width: 50%; background: var(--accent-cyan);"></div></div>
+          <div class="range-labels"><span>10°C</span><span>Target: 18 - 22°C</span><span>35°C</span></div>
+        </div>
+
+        <div class="card" style="--card-accent: var(--accent-green);">
+          <div class="card-header"><span class="card-title">🧪 pH Soluzione (pH-4502C)</span><span class="indicator-pill" id="ph-pill">Ottimale</span></div>
+          <div class="card-value-group"><span class="card-value" id="val-ph">-.--</span><span class="card-unit">pH</span></div>
+          <div class="range-bar"><div class="range-fill" id="ph-bar" style="width: 60%; background: var(--accent-green);"></div></div>
+          <div class="range-labels"><span>pH 4.0</span><span>Target: 5.5 - 6.5</span><span>pH 10.0</span></div>
+        </div>
+
+        <!-- EC CARD NATIVA -->
+        <div class="card" style="--card-accent: var(--accent-amber);">
+          <div class="card-header"><span class="card-title">⚡ Conducibilità Elettrica (EC)</span><span class="indicator-pill" id="ec-pill">Ottimale</span></div>
+          <div class="card-value-group"><span class="card-value" id="val-ec">----</span><span class="card-unit">µS/cm</span></div>
+          <div class="range-bar"><div class="range-fill" id="ec-bar" style="width: 50%; background: var(--accent-amber);"></div></div>
+          <div class="range-labels">
+            <span id="ec-ms-label">~0.00 mS/cm</span>
+            <span>Target: 1200 - 2200 µS/cm</span>
+            <span id="ppm-val">~0 ppm</span>
+          </div>
+        </div>
+
+        <!-- LIVELLO ACQUA CARD -->
+        <div class="card" style="--card-accent: var(--accent-blue);">
+          <div class="card-header"><span class="card-title">💧 Livello Acqua Serbatoio</span><span class="indicator-pill" id="wl-pill">Ottimale</span></div>
+          <div class="card-value-group"><span class="card-value" id="val-wl">--.-</span><span class="card-unit">%</span></div>
+          <div class="range-bar"><div class="range-fill" id="wl-bar" style="width: 50%; background: var(--accent-blue);"></div></div>
+          <div class="range-labels">
+            <span>0%</span>
+            <span id="wl-raw-label">ADC: ---</span>
+            <span>100%</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom: 25px;">
+        <div class="card-header">
+          <span class="card-title">🪴 Stato Rapido Vasi di Coltivazione</span>
+          <button class="btn btn-outline" style="font-size: 0.78rem;" onclick="switchTab('impianto')">Vai a Controllo Impianto →</button>
+        </div>
+        <div class="pots-grid" id="dash-pots-summary"></div>
+      </div>
+      <!-- POMPA DI MISCELAZIONE SEPARATA -->
+      <div class="card" id="dash-pump-mix-card" style="margin-bottom: 25px; display: none;">
+        <div class="card-header">
+          <span class="card-title">&#x1F504; Pompa di Miscelazione Soluzione</span>
+          <button class="btn btn-outline" style="font-size: 0.78rem;" onclick="switchTab('impianto')">Controllo Manuale &#x2192;</button>
+        </div>
+        <div class="pots-grid" id="dash-pump-mix-summary"></div>
+      </div>
+
+      <!-- SONDE AUSILIARIE AGGIUNTIVE (SE CONFIGURATE) -->
+      <div class="card" id="dash-extra-sensors-card" style="margin-bottom: 25px; display: none;">
+        <div class="card-header">
+          <span class="card-title">🌱 Sonde Ausiliarie Aggiuntive</span>
+          <button class="btn btn-outline" style="font-size: 0.78rem;" onclick="switchTab('configurazione')">Gestisci Sonde →</button>
+        </div>
+        <div class="pots-grid" id="dash-extra-sensors-grid"></div>
+      </div>
     </div>
-    <p class="muted" style="margin-top:8px">“Spruzza tutto” aziona solo le valvole dei vasi, mai le pompe.
-       Ogni accensione manuale si spegne da sola (test: durata impostata; manuale: max 10 minuti).</p>
+
+    <!-- SCHEDA 2: IMPIANTO -->
+    <div id="tab-impianto" class="tab-pane">
+      <div class="card" style="margin-bottom: 20px;">
+        <div class="card-header">
+          <span class="card-title">🚰 Pannello di Controllo Valvole Solenoidi (Relè)</span>
+          <div style="display: flex; gap: 8px;">
+            <button class="btn btn-primary" onclick="sprayAllNow(10)">💧 Test Spruzzo Tutte le Valvole (10s)</button>
+            <button class="btn btn-danger" onclick="stopAllValves()">🛑 Chiudi Tutte</button>
+          </div>
+        </div>
+        <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 20px;">
+          Puoi azionare direttamente le elettrovalvole per verificare il flusso degli ugelli o avviare spruzzi manuali mirati.
+        </p>
+
+        <div class="pots-grid" id="impianto-valves-grid">
+          <div class="valve-detail-card" id="impianto-card-1">
+            <div class="valve-flow-indicator"><div class="valve-icon-big">🚿</div><div><h3 id="impianto-title-1">🪴 Pomodori</h3><small id="impianto-status-1" style="color: var(--text-muted);">Valvola CHIUSA</small></div></div>
+            <div style="display: flex; justify-content: space-between; align-items: center;"><span>Comando Diretto:</span><div style="display:flex;align-items:center;gap:8px;"><span class="pot-valve-badge" id="impianto-pin-1" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24;">GPIO 25</span><label class="switch"><input type="checkbox" id="impianto-toggle-1" onchange="togglePotValve(1, this.checked)"><span class="slider"></span></label></div></div>
+            <div class="valve-action-buttons"><button class="btn btn-outline" style="flex: 1;" onclick="spraySingleNow(1, 5)">5s</button><button class="btn btn-outline" style="flex: 1;" onclick="spraySingleNow(1, 15)">15s</button><button class="btn btn-outline" style="flex: 1;" onclick="spraySingleNow(1, 30)">30s</button></div>
+          </div>
+          <div class="valve-detail-card" id="impianto-card-2">
+            <div class="valve-flow-indicator"><div class="valve-icon-big">🚿</div><div><h3 id="impianto-title-2">🪴 Peperoncini</h3><small id="impianto-status-2" style="color: var(--text-muted);">Valvola CHIUSA</small></div></div>
+            <div style="display: flex; justify-content: space-between; align-items: center;"><span>Comando Diretto:</span><div style="display:flex;align-items:center;gap:8px;"><span class="pot-valve-badge" id="impianto-pin-2" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24;">GPIO 26</span><label class="switch"><input type="checkbox" id="impianto-toggle-2" onchange="togglePotValve(2, this.checked)"><span class="slider"></span></label></div></div>
+            <div class="valve-action-buttons"><button class="btn btn-outline" style="flex: 1;" onclick="spraySingleNow(2, 5)">5s</button><button class="btn btn-outline" style="flex: 1;" onclick="spraySingleNow(2, 15)">15s</button><button class="btn btn-outline" style="flex: 1;" onclick="spraySingleNow(2, 30)">30s</button></div>
+          </div>
+          <div class="valve-detail-card" id="impianto-card-3">
+            <div class="valve-flow-indicator"><div class="valve-icon-big">🚿</div><div><h3 id="impianto-title-3">🪴 Lattuga</h3><small id="impianto-status-3" style="color: var(--text-muted);">Valvola CHIUSA</small></div></div>
+            <div style="display: flex; justify-content: space-between; align-items: center;"><span>Comando Diretto:</span><div style="display:flex;align-items:center;gap:8px;"><span class="pot-valve-badge" id="impianto-pin-3" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24;">GPIO 27</span><label class="switch"><input type="checkbox" id="impianto-toggle-3" onchange="togglePotValve(3, this.checked)"><span class="slider"></span></label></div></div>
+            <div class="valve-action-buttons"><button class="btn btn-outline" style="flex: 1;" onclick="spraySingleNow(3, 5)">5s</button><button class="btn btn-outline" style="flex: 1;" onclick="spraySingleNow(3, 15)">15s</button><button class="btn btn-outline" style="flex: 1;" onclick="spraySingleNow(3, 30)">30s</button></div>
+          </div>
+          <div class="valve-detail-card" id="impianto-card-4">
+            <div class="valve-flow-indicator"><div class="valve-icon-big">🚿</div><div><h3 id="impianto-title-4">🪴 Aromatica</h3><small id="impianto-status-4" style="color: var(--text-muted);">Valvola CHIUSA</small></div></div>
+            <div style="display: flex; justify-content: space-between; align-items: center;"><span>Comando Diretto:</span><div style="display:flex;align-items:center;gap:8px;"><span class="pot-valve-badge" id="impianto-pin-4" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24;">GPIO 14</span><label class="switch"><input type="checkbox" id="impianto-toggle-4" onchange="togglePotValve(4, this.checked)"><span class="slider"></span></label></div></div>
+            <div class="valve-action-buttons"><button class="btn btn-outline" style="flex: 1;" onclick="spraySingleNow(4, 5)">5s</button><button class="btn btn-outline" style="flex: 1;" onclick="spraySingleNow(4, 15)">15s</button><button class="btn btn-outline" style="flex: 1;" onclick="spraySingleNow(4, 30)">30s</button></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- AUTOMAZIONE POMPA RISALITA SU LIVELLO ACQUA -->
+      <div class="card" id="wl-pump-card" style="--card-accent: var(--accent-blue);">
+        <div class="card-header">
+          <span class="card-title">💧 Automazione Pompa Risalita su Livello Acqua</span>
+          <span class="indicator-pill" id="wl-pump-status-pill">Disattivata</span>
+        </div>
+        <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 15px;">
+          Quando il livello dell'acqua raggiunge la soglia impostata, la <b>Pompa Risalita</b> si accende per il tempo scelto e poi si spegne automaticamente. Dopo lo spegnimento attende la pausa minima prima di un nuovo intervento.
+        </p>
+
+        <div class="voltage-live-banner" style="background: rgba(59, 130, 246, 0.1); border-color: rgba(59, 130, 246, 0.3);">
+          <div>
+            <div style="font-size: 0.82rem; color: var(--text-muted); text-transform: uppercase; font-weight: 700;">
+              💧 Livello Acqua Attuale
+            </div>
+            <div class="voltage-display-big" id="wl-pump-live-level" style="color: var(--accent-blue);">--.- %</div>
+            <div style="font-size: 0.85rem; color: var(--text-muted); margin-top: 4px;">
+              Pompa: <b id="wl-pump-live-state" style="color: var(--text-muted);">SPENTA</b>
+              <span id="wl-pump-live-remaining" style="color: var(--accent-blue); font-weight: 700;"></span>
+            </div>
+          </div>
+          <div style="text-align: right;">
+            <div style="font-size: 0.8rem; color: var(--text-muted);">Modalità Intervento:</div>
+            <div style="font-size: 1.05rem; font-weight: 700; color: var(--accent-blue);" id="wl-pump-live-mode">Sotto soglia</div>
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; align-items: end;">
+          <div class="form-group" style="margin-bottom: 0;">
+            <label>Abilita Automazione:</label>
+            <label class="switch">
+              <input type="checkbox" id="wl-pump-enabled">
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label>Soglia Livello (%):</label>
+            <input type="number" id="wl-pump-threshold" class="form-input" min="0" max="100" step="0.5" value="50">
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label>Tempo Pompa Accesa (s):</label>
+            <input type="number" id="wl-pump-run" class="form-input" min="1" max="3600" step="1" value="30">
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label>Pausa Minima tra Interventi (s):</label>
+            <input type="number" id="wl-pump-cooldown" class="form-input" min="0" max="86400" step="1" value="60">
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label>Attiva Quando:</label>
+            <select id="wl-pump-mode" class="form-input">
+              <option value="below">Livello ≤ soglia (rabbocco)</option>
+              <option value="above">Livello ≥ soglia (svuotamento)</option>
+            </select>
+          </div>
+          <div>
+            <button class="btn btn-primary" style="width: 100%;" onclick="saveWaterPumpAuto()">💾 Salva Automazione</button>
+          </div>
+        </div>
+        <p style="font-size: 0.78rem; color: var(--text-muted); margin-top: 12px;">
+          ℹ️ Con automazione attiva, la pompa è gestita dal firmware. Per usarla manualmente, disabilita prima l'automazione.
+        </p>
+      </div>
+      <div class="card" id="impianto-pump-mix-card" style="margin-bottom: 20px; display: none;">
+        <div class="card-header">
+          <span class="card-title">&#x1F504; Pompa di Miscelazione Serbatoio</span>
+        </div>
+        <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 16px;">
+          Controllo indipendente della pompa di miscelazione della soluzione nutritiva nel serbatoio principale.
+        </p>
+        <div class="pots-grid" id="impianto-pump-mix-grid"></div>
+      </div>
+      <div class="card" id="impianto-pump-drain-card" style="margin-bottom: 20px; display: none;">
+        <div class="card-header"><span class="card-title">&#x2B06;&#xFE0F; Pompa di Risalita (Scarico &#x2192; Serbatoio)</span></div>
+        <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 16px;">Controllo manuale della pompa di risalita. L'automazione su livello acqua (50%) e configurabile dalla Dashboard.</p>
+        <div class="pots-grid" id="impianto-pump-drain-grid"></div>
+      </div>
+    </div>
+    <!-- SCHEDA 3: PROGRAMMAZIONE -->
+    <div id="tab-programmazione" class="tab-pane">
+      <div class="card" style="margin-bottom: 20px;">
+        <div class="card-header">
+          <span class="card-title">⏱️ Programmazione Nebulizzazione dei Vasi / Valvole</span>
+          <button class="btn btn-outline" onclick="applyGlobalTimingModal()">⚙️ Applica Tempi a Tutti i Vasi</button>
+        </div>
+        <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 20px;">
+          Configura la durata dell'irrorazione e l'intervallo di pausa per ciascuna valvola/vaso.
+        </p>
+
+        <!-- CONTROLLO SINCRONIZZAZIONE TUTTE LE VALVOLE -->
+        <div class="card" style="background: rgba(15, 23, 42, 0.7); border: 1px solid var(--accent-cyan); margin-bottom: 20px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px;">
+            <div style="display: flex; align-items: center; gap: 12px;">
+              <span style="font-size: 1.8rem;">🔗</span>
+              <div>
+                <h3 style="margin: 0; font-size: 1.05rem; color: var(--accent-cyan);">Sincronizza Tutte le Valvole</h3>
+                <small style="color: var(--text-muted);">Unifica i tempi di spruzzo/pausa e avvia i cicli contemporaneamente su tutti i vasi.</small>
+              </div>
+            </div>
+            <div style="display: flex; align-items: center; gap: 10px;">
+              <span id="sync-valves-pill" class="indicator-pill warning">Indipendenti</span>
+              <label class="switch">
+                <input type="checkbox" id="sync-valves-switch" onchange="toggleSyncValves(this.checked)">
+                <span class="slider"></span>
+              </label>
+            </div>
+          </div>
+
+          <div id="sync-controls-panel" style="margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--card-border); display: none;">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; align-items: flex-end;">
+              <div class="form-group" style="margin-bottom: 0;">
+                <label>⏱️ Durata Spruzzo Comune (s):</label>
+                <input type="number" id="sync-spray-val" class="form-input" min="1" max="600" value="15">
+              </div>
+              <div class="form-group" style="margin-bottom: 0;">
+                <label>⏳ Intervallo Pausa Comune (s):</label>
+                <input type="number" id="sync-pause-val" class="form-input" min="5" max="86400" value="180">
+              </div>
+              <div>
+                <button class="btn btn-primary" style="width: 100%;" onclick="applySyncValvesTiming()">
+                  🔄 Sincronizza e Avvia Ciclo Insieme
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- PROGRAMMAZIONE GIORNO / NOTTE -->
+        <div class="card" style="background: rgba(15, 23, 42, 0.7); border: 1px solid var(--accent-amber); margin-bottom: 20px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 14px;">
+            <div style="display: flex; align-items: center; gap: 12px;">
+              <span style="font-size: 1.8rem;">&#x2600;&#xFE0F;&#x1F319;</span>
+              <div>
+                <h3 style="margin: 0; font-size: 1.05rem; color: var(--accent-amber);">Programmazione Giorno / Notte (Elettrovalvole)</h3>
+                <small style="color: var(--text-muted);">Adatta automaticamente spruzzo e pausa in base all'ora del giorno (es. Giorno 4s / 300s, Notte 4s / 600s).</small>
+              </div>
+            </div>
+            <div style="display: flex; align-items: center; gap: 10px;">
+              <span id="dn-time-badge" class="indicator-pill" style="background: rgba(56, 189, 248, 0.15); color: #38bdf8;">Ora: --:--</span>
+              <label class="switch">
+                <input type="checkbox" id="dn-enabled-switch" onchange="saveDayNightConfig()">
+                <span class="slider"></span>
+              </label>
+            </div>
+          </div>
+
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px;">
+            <div style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.3); border-radius: 10px; padding: 12px;">
+              <div style="font-weight: 700; color: #fbbf24; margin-bottom: 8px;">&#x2600;&#xFE0F; FASCIA GIORNO</div>
+              <div class="form-group"><label>Ora Inizio (0-23):</label><input type="number" id="dn-day-hr" class="form-input" min="0" max="23" value="7"></div>
+              <div class="form-group"><label>Spruzzo ON (secondi):</label><input type="number" id="dn-day-sp" class="form-input" min="1" max="600" value="4"></div>
+              <div class="form-group" style="margin-bottom:0;"><label>Pausa OFF (secondi, 300=5m):</label><input type="number" id="dn-day-pa" class="form-input" min="5" max="86400" value="300"></div>
+            </div>
+            <div style="background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.3); border-radius: 10px; padding: 12px;">
+              <div style="font-weight: 700; color: #60a5fa; margin-bottom: 8px;">&#x1F319; FASCIA NOTTE</div>
+              <div class="form-group"><label>Ora Inizio (0-23):</label><input type="number" id="dn-night-hr" class="form-input" min="0" max="23" value="21"></div>
+              <div class="form-group"><label>Spruzzo ON (secondi):</label><input type="number" id="dn-night-sp" class="form-input" min="1" max="600" value="4"></div>
+              <div class="form-group" style="margin-bottom:0;"><label>Pausa OFF (secondi, 600=10m):</label><input type="number" id="dn-night-pa" class="form-input" min="5" max="86400" value="600"></div>
+            </div>
+          </div>
+
+          <div style="margin-top: 14px;">
+            <button class="btn btn-primary" style="width: 100%;" onclick="saveDayNightConfig(true)">&#x1F4BE; Salva Programmazione Giorno / Notte</button>
+          </div>
+        </div>
+        <div class="pots-grid" id="prog-valves-grid">
+          <div class="card" style="background: rgba(15, 23, 42, 0.6);" id="prog-card-1">
+            <div class="card-header"><span class="card-title">🪴 Pomodori</span><div style="display:flex;align-items:center;gap:8px;"><span class="pot-valve-badge" id="prog-pin-1" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24;">GPIO 25</span><label class="switch"><input type="checkbox" id="prog-auto-1" checked onchange="togglePotAuto(1, this.checked)"><span class="slider"></span></label></div></div>
+            <div class="form-group"><label>Nome Vaso / Coltura</label><input type="text" id="prog-name-1" class="form-input" value="Pomodori"></div>
+            <div class="form-group"><label>Durata Spruzzo (Secondi)</label><input type="number" id="prog-spray-1" class="form-input" min="1" max="600" value="15"></div>
+            <div class="form-group"><label>Intervallo Pausa (Secondi)</label><input type="number" id="prog-pause-1" class="form-input" min="5" max="86400" value="180"></div>
+            <button class="btn btn-primary" style="width: 100%;" onclick="savePotFromProg(1)">💾 Salva Programmazione</button>
+          </div>
+          <div class="card" style="background: rgba(15, 23, 42, 0.6);" id="prog-card-2">
+            <div class="card-header"><span class="card-title">🪴 Peperoncini</span><div style="display:flex;align-items:center;gap:8px;"><span class="pot-valve-badge" id="prog-pin-2" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24;">GPIO 26</span><label class="switch"><input type="checkbox" id="prog-auto-2" checked onchange="togglePotAuto(2, this.checked)"><span class="slider"></span></label></div></div>
+            <div class="form-group"><label>Nome Vaso / Coltura</label><input type="text" id="prog-name-2" class="form-input" value="Peperoncini"></div>
+            <div class="form-group"><label>Durata Spruzzo (Secondi)</label><input type="number" id="prog-spray-2" class="form-input" min="1" max="600" value="15"></div>
+            <div class="form-group"><label>Intervallo Pausa (Secondi)</label><input type="number" id="prog-pause-2" class="form-input" min="5" max="86400" value="180"></div>
+            <button class="btn btn-primary" style="width: 100%;" onclick="savePotFromProg(2)">💾 Salva Programmazione</button>
+          </div>
+          <div class="card" style="background: rgba(15, 23, 42, 0.6);" id="prog-card-3">
+            <div class="card-header"><span class="card-title">🪴 Lattuga</span><div style="display:flex;align-items:center;gap:8px;"><span class="pot-valve-badge" id="prog-pin-3" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24;">GPIO 27</span><label class="switch"><input type="checkbox" id="prog-auto-3" checked onchange="togglePotAuto(3, this.checked)"><span class="slider"></span></label></div></div>
+            <div class="form-group"><label>Nome Vaso / Coltura</label><input type="text" id="prog-name-3" class="form-input" value="Lattuga"></div>
+            <div class="form-group"><label>Durata Spruzzo (Secondi)</label><input type="number" id="prog-spray-3" class="form-input" min="1" max="600" value="20"></div>
+            <div class="form-group"><label>Intervallo Pausa (Secondi)</label><input type="number" id="prog-pause-3" class="form-input" min="5" max="86400" value="240"></div>
+            <button class="btn btn-primary" style="width: 100%;" onclick="savePotFromProg(3)">💾 Salva Programmazione</button>
+          </div>
+          <div class="card" style="background: rgba(15, 23, 42, 0.6);" id="prog-card-4">
+            <div class="card-header"><span class="card-title">🪴 Aromatica</span><div style="display:flex;align-items:center;gap:8px;"><span class="pot-valve-badge" id="prog-pin-4" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24;">GPIO 14</span><label class="switch"><input type="checkbox" id="prog-auto-4" onchange="togglePotAuto(4, this.checked)"><span class="slider"></span></label></div></div>
+            <div class="form-group"><label>Nome Vaso / Coltura</label><input type="text" id="prog-name-4" class="form-input" value="Aromatica"></div>
+            <div class="form-group"><label>Durata Spruzzo (Secondi)</label><input type="number" id="prog-spray-4" class="form-input" min="1" max="600" value="15"></div>
+            <div class="form-group"><label>Intervallo Pausa (Secondi)</label><input type="number" id="prog-pause-4" class="form-input" min="5" max="86400" value="180"></div>
+            <button class="btn btn-primary" style="width: 100%;" onclick="savePotFromProg(4)">💾 Salva Programmazione</button>
+          </div>
+        </div>
+      </div>
+      <div class="card" id="prog-pump-mix-card" style="margin-bottom: 20px; display: none;">
+        <div class="card-header">
+          <span class="card-title">&#x1F504; Programmazione Pompa di Miscelazione</span>
+        </div>
+        <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 16px;">
+          Configura la durata di attivazione e l'intervallo di pausa per il mescolamento automatico della soluzione.
+        </p>
+        <div class="pots-grid" id="prog-pump-mix-grid"></div>
+      </div>
+    </div>
+    <!-- SCHEDA 4: GRAFICI -->
+    <div id="tab-grafici" class="tab-pane">
+      <div class="chart-container">
+        <div class="card-header">
+          <span class="card-title">📈 Andamento Storico Sensori in Tempo Reale</span>
+          <button class="btn btn-outline" style="font-size: 0.78rem;" onclick="clearChart()">Pulisci Tracciato</button>
+        </div>
+        <div class="chart-wrapper"><canvas id="sensorChartFull"></canvas>
+          <div id="chart-offline-msg" style="display:none; padding: 24px; text-align: center; color: var(--text-muted);">
+            📈 Grafici non disponibili offline (libreria Chart.js non raggiungibile).<br>
+            Dati in tempo reale, statistiche e comandi restano pienamente attivi.
+          </div>
+        </div>
+      </div>
+
+      <div class="dashboard-grid">
+        <div class="card">
+          <div class="card-title">🌡️ Statistiche Temp (°C)</div>
+          <div class="stat-row"><span>Minima:</span><b id="stat-temp-min">--</b></div>
+          <div class="stat-row"><span>Attuale:</span><b id="stat-temp-cur" style="color: var(--accent-cyan);">--</b></div>
+          <div class="stat-row"><span>Massima:</span><b id="stat-temp-max">--</b></div>
+        </div>
+        <div class="card">
+          <div class="card-title">🧪 Statistiche pH</div>
+          <div class="stat-row"><span>Minimo:</span><b id="stat-ph-min">--</b></div>
+          <div class="stat-row"><span>Attuale:</span><b id="stat-ph-cur" style="color: var(--accent-green);">--</b></div>
+          <div class="stat-row"><span>Massimo:</span><b id="stat-ph-max">--</b></div>
+        </div>
+        <div class="card">
+          <div class="card-title">⚡ Statistiche EC (µS/cm)</div>
+          <div class="stat-row"><span>Minima:</span><b id="stat-ec-min">--</b></div>
+          <div class="stat-row"><span>Attuale:</span><b id="stat-ec-cur" style="color: var(--accent-amber);">--</b></div>
+          <div class="stat-row"><span>Massima:</span><b id="stat-ec-max">--</b></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SCHEDA 5: CALIBRAZIONE (pH 3 PUNTI & SONDA TDS CONVERTITA IN EC) -->
+    <div id="tab-calibrazione" class="tab-pane">
+      
+      <!-- pH-4502C BANNER -->
+      <div class="voltage-live-banner">
+        <div>
+          <div style="font-size: 0.82rem; color: var(--text-muted); text-transform: uppercase; font-weight: 700;">
+            🧪 Lettura Tensione Sonda pH-4502C (Pin Po - GPIO 34)
+          </div>
+          <div class="voltage-display-big" id="calib-live-v">2.500 V (2500 mV)</div>
+          <small style="color: var(--text-muted); font-size: 0.75rem;">
+            💡 Consiglio Hardware: in tampone pH 7.00, regola il <b>trimmer blu vicino al BNC</b> finché non leggi circa 2.50V.
+          </small>
+        </div>
+        <div style="text-align: right;">
+          <div style="font-size: 0.8rem; color: var(--text-muted);">Efficienza Sonda pH:</div>
+          <div style="font-size: 1.4rem; font-weight: 700; color: var(--accent-green);" id="calib-efficiency">98.5%</div>
+        </div>
+      </div>
+
+      <!-- Taratura pH a 3 Punti -->
+      <div class="card" style="margin-bottom: 25px;">
+        <div class="card-header">
+          <span class="card-title">🧪 Taratura pH a 3 Punti (pH 4.00 - pH 7.00 - pH 10.01)</span>
+          <button class="btn btn-outline" style="font-size: 0.78rem;" onclick="resetCalibration()">Ripristina Default</button>
+        </div>
+        <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 20px;">
+          Procedura: risciacqua la sonda in acqua distillata e asciuga tamponando delicatamente prima di immergere in ciascun tampone. Puoi usare <b>Acquisisci</b> per leggere la tensione live, oppure digitare manualmente il valore nel campo <b>Tensione manuale</b> e premere <b>Salva Tensione</b>. Il campo accetta sia volt (es. <b>2.500</b>) sia millivolt (es. <b>2500</b>).
+        </p>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px;">
+          <!-- pH 7.00 -->
+          <div class="calib-card-3p" style="border-top: 3px solid #38bdf8;">
+            <div>
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                <span class="calib-badge-pill neutral">PUNTO 1: NEUTRO</span>
+                <span style="font-weight: 700; font-size: 1.1rem; color: #38bdf8;">pH 7.00</span>
+              </div>
+              <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 12px;">Immergi la sonda nel flacone <b>pH 7.0</b> e attendi la stabilità.</p>
+              <div style="background: rgba(15, 23, 42, 0.7); padding: 10px; border-radius: 8px; margin-bottom: 12px; font-size: 0.85rem;">
+                <div>Tensione Memorizzata: <b id="val-saved-v7" style="color: #38bdf8;">2.500 V</b></div>
+              </div>
+              <div class="form-group" style="margin-bottom: 10px;">
+                <label style="font-size: 0.8rem;">Tensione manuale (V o mV):</label>
+                <input type="text" inputmode="decimal" id="calib-ph-v7" class="form-input" placeholder="es. 2.500 o 2500" oninput="markPHVoltageDirty('v7')">
+                <div id="calib-ph-status-v7" style="font-size: 0.78rem; color: var(--accent-green); margin-top: 4px; min-height: 1em;"></div>
+              </div>
+            </div>
+            <div style="display: flex; gap: 8px;">
+              <button class="btn btn-primary" style="flex: 1;" onclick="calibratePHPoint(7.00)">🎯 Acquisisci</button>
+              <button class="btn btn-outline" style="flex: 1;" onclick="savePHPointVoltage(7.00)">💾 Salva Tensione</button>
+            </div>
+          </div>
+
+          <!-- pH 4.00 -->
+          <div class="calib-card-3p" style="border-top: 3px solid #fb7185;">
+            <div>
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                <span class="calib-badge-pill acid">PUNTO 2: ACIDO</span>
+                <span style="font-weight: 700; font-size: 1.1rem; color: #fb7185;">pH 4.00</span>
+              </div>
+              <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 12px;">Risciacqua, poi immergi nel tampone <b>pH 4.0</b> (ideale per aeroponica 5.5 - 6.5).</p>
+              <div style="background: rgba(15, 23, 42, 0.7); padding: 10px; border-radius: 8px; margin-bottom: 12px; font-size: 0.85rem;">
+                <div>Tensione Memorizzata: <b id="val-saved-v4" style="color: #fb7185;">3.055 V</b></div>
+              </div>
+              <div class="form-group" style="margin-bottom: 10px;">
+                <label style="font-size: 0.8rem;">Tensione manuale (V o mV):</label>
+                <input type="text" inputmode="decimal" id="calib-ph-v4" class="form-input" placeholder="es. 3.055 o 3055" oninput="markPHVoltageDirty('v4')">
+                <div id="calib-ph-status-v4" style="font-size: 0.78rem; color: var(--accent-green); margin-top: 4px; min-height: 1em;"></div>
+              </div>
+            </div>
+            <div style="display: flex; gap: 8px;">
+              <button class="btn btn-primary" style="flex: 1; background: linear-gradient(135deg, #f43f5e, #e11d48);" onclick="calibratePHPoint(4.00)">🎯 Acquisisci</button>
+              <button class="btn btn-outline" style="flex: 1;" onclick="savePHPointVoltage(4.00)">💾 Salva Tensione</button>
+            </div>
+          </div>
+
+          <!-- pH 10.01 -->
+          <div class="calib-card-3p" style="border-top: 3px solid #c084fc;">
+            <div>
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                <span class="calib-badge-pill alkaline">PUNTO 3: BASICO</span>
+                <span style="font-weight: 700; font-size: 1.1rem; color: #c084fc;">pH 10.01</span>
+              </div>
+              <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 12px;">Risciacqua, poi immergi nel tampone <b>pH 10.01</b> per completare la curva.</p>
+              <div style="background: rgba(15, 23, 42, 0.7); padding: 10px; border-radius: 8px; margin-bottom: 12px; font-size: 0.85rem;">
+                <div>Tensione Memorizzata: <b id="val-saved-v10" style="color: #c084fc;">1.945 V</b></div>
+              </div>
+              <div class="form-group" style="margin-bottom: 10px;">
+                <label style="font-size: 0.8rem;">Tensione manuale (V o mV):</label>
+                <input type="text" inputmode="decimal" id="calib-ph-v10" class="form-input" placeholder="es. 1.945 o 1945" oninput="markPHVoltageDirty('v10')">
+                <div id="calib-ph-status-v10" style="font-size: 0.78rem; color: var(--accent-green); margin-top: 4px; min-height: 1em;"></div>
+              </div>
+            </div>
+            <div style="display: flex; gap: 8px;">
+              <button class="btn btn-primary" style="flex: 1; background: linear-gradient(135deg, #a855f7, #9333ea);" onclick="calibratePHPoint(10.01)">🎯 Acquisisci</button>
+              <button class="btn btn-outline" style="flex: 1;" onclick="savePHPointVoltage(10.01)">💾 Salva Tensione</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SEZIONE EC (SONDA TDS METER V1.0) -->
+      <div class="card">
+        <div class="card-header"><span class="card-title">⚡ Taratura Sonda EC (DFRobot TDS Meter V1.0)</span></div>
+        <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 15px;">
+          Questa sonda a due aghi misura nativamente la <b>conducibilità elettrica</b>. Il nostro algoritmo converte direttamente la lettura in <b>µS/cm</b> con compensazione termica dai 25°C standard.
+        </p>
+
+        <!-- Live EC Banner -->
+        <div class="ec-live-banner">
+          <div>
+            <div style="font-size: 0.82rem; color: var(--text-muted); text-transform: uppercase; font-weight: 700;">
+              ⚡ Conducibilità Elettrica Rilevata in Tempo Reale
+            </div>
+            <div class="ec-display-big" id="calib-ec-reading">1500 µS/cm</div>
+            <div style="font-size: 0.85rem; color: var(--text-muted); margin-top: 4px;">
+              Equivalente: <b id="calib-ec-ms">1.50 mS/cm</b> | TDS Stimato: <b id="calib-ec-ppm">~750 ppm</b> | Tensione Sonda: <b id="calib-v-ec">1.35 V</b>
+            </div>
+          </div>
+          <div style="text-align: right;">
+            <div style="font-size: 0.8rem; color: var(--text-muted);">Fattore Cella K:</div>
+            <div style="font-size: 1.4rem; font-weight: 700; color: var(--accent-amber);" id="calib-ec-k">1.000</div>
+          </div>
+        </div>
+
+        <div style="background: rgba(15, 23, 42, 0.6); padding: 18px; border-radius: 12px; border: 1px solid var(--card-border); max-width: 550px;">
+          <div class="form-group">
+            <label>Seleziona o Inserisci Valore Soluzione di Taratura EC (µS/cm):</label>
+            <div style="display: flex; gap: 8px; margin-bottom: 8px;">
+              <button class="btn btn-outline" style="font-size: 0.8rem;" onclick="setEcStandard(1413)">1413 µS/cm (1.41 mS/cm)</button>
+              <button class="btn btn-outline" style="font-size: 0.8rem;" onclick="setEcStandard(2764)">2764 µS/cm (2.76 mS/cm)</button>
+            </div>
+            <input type="number" id="calib-ec-standard" class="form-input" step="1" value="1413">
+          </div>
+          <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 14px;">
+            Immergi entrambi gli aghi della sonda nella soluzione di calibrazione, muovila per eliminare bolle d'aria e premi il pulsante sotto.
+          </p>
+          <button class="btn btn-primary" onclick="calibrateEC()">🎯 Calibra Sonda EC (Salva Fattore K)</button>
+        </div>
+      </div>
+
+      <!-- SEZIONE TEMPERATURA (SONDA DS18B20) -->
+      <div class="card" style="margin-top: 25px;">
+        <div class="card-header">
+          <span class="card-title">🌡️ Taratura Sonda Temperatura (DS18B20)</span>
+          <button class="btn btn-outline" style="font-size: 0.78rem;" onclick="resetTempCalib()">Ripristina Offset (0.0°C)</button>
+        </div>
+        <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 15px;">
+          I sensori DS18B20 commerciali o cloni possono avere uno scostamento fisso (offset). La calibrazione della temperatura è fondamentale poiché influisce anche sulla compensazione termica di pH ed EC.
+        </p>
+
+        <!-- Live Temp Banner -->
+        <div class="voltage-live-banner">
+          <div>
+            <div style="font-size: 0.82rem; color: var(--text-muted); text-transform: uppercase; font-weight: 700;">
+              🌡️ Temperatura Calcolata Attuale
+            </div>
+            <div class="voltage-display-big" id="calib-cur-temp">--.- °C</div>
+            <div style="font-size: 0.85rem; color: var(--text-muted); margin-top: 4px;">
+              Lettura Grezza Sensore: <b id="calib-raw-temp" style="color: #94a3b8;">--.- °C</b>
+            </div>
+          </div>
+          <div style="text-align: right;">
+            <div style="font-size: 0.8rem; color: var(--text-muted);">Offset Applicato:</div>
+            <div style="font-size: 1.4rem; font-weight: 700; color: var(--accent-cyan);" id="calib-temp-offset">0.00 °C</div>
+          </div>
+        </div>
+
+        <div style="background: rgba(15, 23, 42, 0.6); padding: 18px; border-radius: 12px; border: 1px solid var(--card-border); max-width: 550px;">
+          <div class="form-group">
+            <label>Temperatura Reale dell'Acqua (Misurata con Termometro di Riferimento):</label>
+            <div style="display: flex; gap: 8px; margin-bottom: 8px;">
+              <button class="btn btn-outline" style="font-size: 0.8rem;" onclick="setTempTarget(20.0)">20.0 °C</button>
+              <button class="btn btn-outline" style="font-size: 0.8rem;" onclick="setTempTarget(22.0)">22.0 °C</button>
+              <button class="btn btn-outline" style="font-size: 0.8rem;" onclick="setTempTarget(25.0)">25.0 °C</button>
+            </div>
+            <input type="number" id="calib-temp-target" class="form-input" step="0.1" value="22.0">
+          </div>
+          <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 14px;">
+            Immergi la sonda insieme ai tuoi termometri di riferimento nello stesso contenitore. Attendi che la lettura sia stabile e premi il pulsante per calcolare e salvare l'offset in NVS.
+          </p>
+          <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <button class="btn btn-primary" onclick="calibrateTemp()">🎯 Calibra Temperatura (Salva Offset)</button>
+            <button class="btn btn-outline" onclick="resetTempCalib()">🔄 Azzera Offset</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- SEZIONE LIVELLO ACQUA (SONDA ANALOGICA SU GPIO 32) -->
+      <div class="card" style="margin-top: 25px; --card-accent: var(--accent-blue);">
+        <div class="card-header">
+          <span class="card-title">💧 Taratura Sensore Livello Acqua (GPIO 32)</span>
+          <button class="btn btn-outline" style="font-size: 0.78rem;" onclick="resetWaterLevelCalib()">Ripristina Default (0 - 3200)</button>
+        </div>
+        <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 15px;">
+          La sonda di livello (galleggiante resistivo, sensore capacitivo o flottante analogico) restituisce un valore ADC proporzionale all'altezza dell'acqua.
+          Per una lettura precisa in percentuale, acquisisci il valore grezzo a <b>serbatoio vuoto (0%)</b> e a <b>serbatoio pieno (100%)</b>.
+          I pulsanti <b>Acquisisci e Salva</b> applicano subito il punto acquisito; puoi comunque modificare i valori ADC e usare il pulsante di salvataggio finale.
+        </p>
+
+        <!-- Live Water Level Banner -->
+        <div class="voltage-live-banner" style="background: rgba(59, 130, 246, 0.1); border-color: rgba(59, 130, 246, 0.3);">
+          <div>
+            <div style="font-size: 0.82rem; color: var(--text-muted); text-transform: uppercase; font-weight: 700;">
+              💧 Livello Acqua Calcolato in Tempo Reale
+            </div>
+            <div class="voltage-display-big" id="calib-wl-reading" style="color: var(--accent-blue);">--.- %</div>
+            <div style="font-size: 0.85rem; color: var(--text-muted); margin-top: 4px;">
+              Lettura Grezza ADC: <b id="calib-wl-raw" style="color: #93c5fd;">---</b>
+            </div>
+          </div>
+          <div style="text-align: right;">
+            <div style="font-size: 0.8rem; color: var(--text-muted);">Calibrazione Salvata:</div>
+            <div style="font-size: 1.1rem; font-weight: 700; color: var(--accent-blue);" id="calib-wl-saved">0 → 3200</div>
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px;">
+          <!-- Punto Minimo -->
+          <div class="calib-card-3p" style="border-top: 3px solid #60a5fa;">
+            <div>
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                <span class="calib-badge-pill neutral">PUNTO 1: VUOTO</span>
+                <span style="font-weight: 700; font-size: 1.1rem; color: #60a5fa;">0 %</span>
+              </div>
+              <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 12px;">Svuota il serbatoio (o porta l'acqua al livello minimo di sicurezza) e attendi che la lettura sia stabile.</p>
+              <div style="background: rgba(15, 23, 42, 0.7); padding: 10px; border-radius: 8px; margin-bottom: 12px; font-size: 0.85rem;">
+                <div>ADC Minimo: <b id="val-saved-wl-min" style="color: #60a5fa;">0</b></div>
+              </div>
+              <div class="form-group" style="margin-bottom: 10px;">
+                <label>ADC acquisito (modificabile):</label>
+                <input type="number" id="calib-wl-min" class="form-input" step="1" value="0">
+              </div>
+            </div>
+            <button class="btn btn-primary" style="width: 100%;" onclick="captureWaterLevelPoint('min')">🎯 Acquisisci e Salva Livello Vuoto</button>
+          </div>
+
+          <!-- Punto Massimo -->
+          <div class="calib-card-3p" style="border-top: 3px solid #3b82f6;">
+            <div>
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                <span class="calib-badge-pill neutral">PUNTO 2: PIENO</span>
+                <span style="font-weight: 700; font-size: 1.1rem; color: #3b82f6;">100 %</span>
+              </div>
+              <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 12px;">Riempi il serbatoio fino al livello massimo operativo e attendi che la lettura sia stabile.</p>
+              <div style="background: rgba(15, 23, 42, 0.7); padding: 10px; border-radius: 8px; margin-bottom: 12px; font-size: 0.85rem;">
+                <div>ADC Massimo: <b id="val-saved-wl-max" style="color: #3b82f6;">3200</b></div>
+              </div>
+              <div class="form-group" style="margin-bottom: 10px;">
+                <label>ADC acquisito (modificabile):</label>
+                <input type="number" id="calib-wl-max" class="form-input" step="1" value="3200">
+              </div>
+            </div>
+            <button class="btn btn-primary" style="width: 100%;" onclick="captureWaterLevelPoint('max')">🎯 Acquisisci e Salva Livello Pieno</button>
+          </div>
+        </div>
+
+        <p style="font-size: 0.78rem; color: var(--text-muted); margin-top: 14px;">
+          💡 Il valore ADC del livello vuoto deve essere sempre inferiore a quello del livello pieno. La calibrazione viene salvata in NVS e mantenuta dopo il riavvio.
+        </p>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px;">
+          <button class="btn btn-primary" onclick="calibrateWaterLevel()">🎯 Salva Calibrazione Livello Acqua</button>
+          <button class="btn btn-outline" onclick="resetWaterLevelCalib()">🔄 Ripristina Valori di Fabbrica</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- SCHEDA 6: CONFIGURAZIONE -->
+    <div id="tab-configurazione" class="tab-pane">
+      <div class="dashboard-grid">
+
+        <!-- 1. RETE WI-FI -->
+        <div class="card" style="--card-accent: var(--accent-cyan);">
+          <div class="card-header">
+            <span class="card-title">📶 Configurazione Rete Wi-Fi</span>
+            <span class="indicator-pill" id="wifi-status-pill">Stato Rete</span>
+          </div>
+          <p style="color: var(--text-muted); font-size: 0.82rem; margin-bottom: 14px;">
+            Imposta le credenziali del router Wi-Fi (banda 2.4 GHz). Verranno memorizzate nella memoria non volatile NVS dell'ESP32.
+          </p>
+
+          <div class="form-group">
+            <label>Nome Rete Wi-Fi (SSID):</label>
+            <input type="text" id="cfg-wifi-ssid" class="form-input" placeholder="es. Fastweb-Casa-2.4G">
+          </div>
+
+          <div class="form-group">
+            <label>Password Wi-Fi:</label>
+            <div class="input-with-action">
+              <input type="password" id="cfg-wifi-pass" class="form-input" placeholder="Inserisci password Wi-Fi">
+              <button type="button" class="input-action-btn" onclick="togglePassVisibility()" title="Mostra/Nascondi Password">👁️</button>
+            </div>
+          </div>
+
+          <div style="background: rgba(6, 182, 212, 0.08); border: 1px solid rgba(6, 182, 212, 0.25); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; font-size: 0.8rem; color: #bae6fd;">
+            ℹ️ <b>Rete di Emergenza:</b> In caso di errore o router spento, l'ESP32 avvia l'Access Point <b>Aeroponica-ESP32</b> (password impostata in config.h) all'indirizzo <b>http://192.168.4.1</b>.
+          </div>
+
+          <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <button class="btn btn-primary" onclick="saveWifiCredentials(false)">💾 Salva Credenziali</button>
+            <button class="btn btn-outline" onclick="saveWifiCredentials(true)">🔄 Salva e Riavvia Subito</button>
+          </div>
+        </div>
+
+        <!-- 2. ASSEGNAZIONE PIN SENSORI PRINCIPALI -->
+        <div class="card" style="--card-accent: var(--accent-green);">
+          <div class="card-header">
+            <span class="card-title">🔌 Assegnazione Ingressi Sonde (Pinout ESP32)</span>
+          </div>
+          <p style="color: var(--text-muted); font-size: 0.82rem; margin-bottom: 12px;">
+            Specifica a quale pin GPIO dell'ESP32 hai collegato fisicamente ciascuna sonda principale.
+          </p>
+
+          <div style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; font-size: 0.8rem; color: #fde68a;">
+            ⚠️ <b>Regola ADC1 per Wi-Fi:</b> L'ESP32 disabilita i pin ADC2 durante il Wi-Fi. Le sonde analogiche (pH ed EC) <b>devono</b> rimanere sui canali <b>ADC1 (GPIO 32, 33, 34, 35, 36, 39)</b>.
+          </div>
+
+          <div class="form-group">
+            <label>Sonda pH (Modulo pH-4502C - Pin Po):</label>
+            <select id="cfg-pin-ph" class="form-input">
+              <option value="34">GPIO 34 (Default / Consigliato - ADC1_CH6)</option>
+              <option value="35">GPIO 35 (ADC1_CH7)</option>
+              <option value="32">GPIO 32 (ADC1_CH4)</option>
+              <option value="33">GPIO 33 (ADC1_CH5)</option>
+              <option value="36">GPIO 36 / VP (ADC1_CH0)</option>
+              <option value="39">GPIO 39 / VN (ADC1_CH3)</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label>Sonda Conducibilità EC (TDS Meter V1.0 - Pin A):</label>
+            <select id="cfg-pin-ec" class="form-input">
+              <option value="35">GPIO 35 (Default / Consigliato - ADC1_CH7)</option>
+              <option value="34">GPIO 34 (ADC1_CH6)</option>
+              <option value="32">GPIO 32 (ADC1_CH4)</option>
+              <option value="33">GPIO 33 (ADC1_CH5)</option>
+              <option value="36">GPIO 36 / VP (ADC1_CH0)</option>
+              <option value="39">GPIO 39 / VN (ADC1_CH3)</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label>Sonda Temp. Soluzione (DS18B20 OneWire):</label>
+            <select id="cfg-pin-temp" class="form-input">
+              <option value="4">GPIO 4 (Default OneWire - Pull-up 4.7k a 3.3V)</option>
+              <option value="13">GPIO 13</option>
+              <option value="14">GPIO 14</option>
+              <option value="21">GPIO 21</option>
+              <option value="22">GPIO 22</option>
+              <option value="23">GPIO 23</option>
+              <option value="27">GPIO 27</option>
+              <option value="32">GPIO 32</option>
+              <option value="33">GPIO 33</option>
+            </select>
+          </div>
+
+          <button class="btn btn-primary" onclick="savePinConfig()">💾 Salva Mappatura Ingressi</button>
+        </div>
+
+        <!-- 3. ASSEGNAZIONE PIN VALVOLE & LOGICA RELÈ -->
+        <div class="card" style="--card-accent: #f59e0b;">
+          <div class="card-header">
+            <span class="card-title">🚰 Assegnazione Uscite Valvole (Pinout Relè)</span>
+          </div>
+          <p style="color: var(--text-muted); font-size: 0.82rem; margin-bottom: 12px;">
+            Scegli su quale pin GPIO dell'ESP32 è collegato ciascun canale del modulo relè.
+          </p>
+
+          <div style="background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; font-size: 0.8rem; color: #fde68a;">
+            ⚠️ <b>Pin di Uscita Consigliati:</b> GPIO 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33. I pin 34, 35, 36, 39 sono <i>input-only</i> e non possono pilotare relè.
+          </div>
+
+          <div id="config-valves-pin-container">
+            <!-- Popolato dinamicamente per ogni valvola attiva -->
+          </div>
+
+          <div class="form-group" style="margin-top: 10px;">
+            <label>Tipo di Logica Modulo Relè:</label>
+            <select id="cfg-relay-logic" class="form-input">
+              <option value="low">Active LOW (0V Acceso / 3.3V Spento - Standard schede fotoaccoppiate)</option>
+              <option value="high">Active HIGH (3.3V Acceso / 0V Spento - Relè diretti o MOSFET)</option>
+            </select>
+          </div>
+
+          <button class="btn btn-primary" onclick="saveValvePinConfig()">💾 Salva Mappatura Valvole</button>
+        </div>
+
+        <!-- 4. GESTIONE & AGGIUNTA VALVOLE SUPPLEMENTARI -->
+        <div class="card" style="--card-accent: #3b82f6;">
+          <div class="card-header">
+            <span class="card-title">➕ Gestione & Aggiunta Valvole Supplementari</span>
+            <span class="indicator-pill" id="valves-count-badge">4 Valvole</span>
+          </div>
+          <p style="color: var(--text-muted); font-size: 0.82rem; margin-bottom: 12px;">
+            Aggiungi ulteriori valvole o relè (es. Vaso 5, Pompa Principale, Elettrovalvola Carico o Scarico Vasca).
+          </p>
+
+          <!-- Elenco Valvole Configurate con Elimina -->
+          <div id="config-valves-list" style="margin-bottom: 16px;"></div>
+
+          <!-- Form Aggiunta Valvola -->
+          <div style="background: rgba(15, 23, 42, 0.65); border: 1px dashed var(--card-border); border-radius: 12px; padding: 14px;">
+            <div style="font-weight: 700; font-size: 0.9rem; margin-bottom: 10px; color: #93c5fd;">
+              ➕ Aggiungi Nuova Valvola / Relè
+            </div>
+            <div class="form-group">
+              <label>Nome Valvola / Funzione:</label>
+              <input type="text" id="new-valve-name" class="form-input" placeholder="es. Vaso 5 oppure Pompa Carico">
+            </div>
+            <div class="form-group">
+              <label>Pin GPIO Uscita ESP32:</label>
+              <select id="new-valve-pin" class="form-input">
+                <option value="21">GPIO 21</option>
+                <option value="22">GPIO 22</option>
+                <option value="23">GPIO 23</option>
+                <option value="25">GPIO 25</option>
+                <option value="26">GPIO 26</option>
+                <option value="27">GPIO 27</option>
+                <option value="32">GPIO 32</option>
+                <option value="33">GPIO 33</option>
+                <option value="13">GPIO 13</option>
+                <option value="14">GPIO 14</option>
+                <option value="15">GPIO 15</option>
+                <option value="16">GPIO 16</option>
+                <option value="17">GPIO 17</option>
+                <option value="18">GPIO 18</option>
+                <option value="19">GPIO 19</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Modalità di Controllo:</label>
+              <select id="new-valve-auto" class="form-input">
+                <option value="true">Ciclo Aeroponico (Spruzzo / Pausa Automatico)</option>
+                <option value="false">Controllo Manuale ON/OFF (es. Pompa ausiliaria)</option>
+              </select>
+            </div>
+            <div style="display: flex; gap: 8px; margin-bottom: 12px;">
+              <div class="form-group" style="flex: 1; margin-bottom: 0;">
+                <label>Spruzzo (s):</label>
+                <input type="number" id="new-valve-spray" class="form-input" value="15" min="1" max="600">
+              </div>
+              <div class="form-group" style="flex: 1; margin-bottom: 0;">
+                <label>Pausa (s):</label>
+                <input type="number" id="new-valve-pause" class="form-input" value="180" min="10" max="86400">
+              </div>
+            </div>
+            <button class="btn btn-primary" style="width: 100%;" onclick="addNewExtraValve()">➕ Aggiungi Questa Valvola</button>
+          </div>
+        </div>
+
+        <!-- 5. SONDE AUSILIARIE AGGIUNTIVE -->
+        <div class="card" style="grid-column: 1 / -1; --card-accent: #8b5cf6;">
+          <div class="card-header">
+            <span class="card-title">➕ Gestione Sonde & Sensori Ausiliari Aggiuntivi</span>
+            <span class="indicator-pill" id="extra-sensor-count-badge">0 Attive</span>
+          </div>
+          <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 15px;">
+            Aggiungi sensori personalizzati all'impianto: livello serbatoio soluzione, temperatura aria/ambiente, galleggianti di sicurezza a soglia digitale o sensori di pressione circuito.
+          </p>
+
+          <!-- Elenco Sonde Extra Attive -->
+          <div id="extra-sensors-list" style="margin-bottom: 20px;">
+            <div style="color: var(--text-muted); font-size: 0.85rem; font-style: italic; padding: 12px; background: rgba(255,255,255,0.02); border-radius: 8px;">
+              Nessuna sonda ausiliaria aggiunta al momento. Compila il modulo sotto per aggiungerne una.
+            </div>
+          </div>
+
+          <!-- Modulo Aggiunta Nuova Sonda -->
+          <div style="background: rgba(15, 23, 42, 0.65); border: 1px dashed var(--card-border); border-radius: 12px; padding: 16px;">
+            <div style="font-weight: 700; font-size: 0.95rem; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; color: #c4b5fd;">
+              <span>➕ Aggiungi Nuova Sonda Ausiliaria</span>
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 14px;">
+              <div class="form-group" style="margin-bottom: 0;">
+                <label>Nome / Etichetta Sonda:</label>
+                <input type="text" id="new-sensor-name" class="form-input" placeholder="es. Livello Serbatoio Acqua">
+              </div>
+
+              <div class="form-group" style="margin-bottom: 0;">
+                <label>Tipo di Sensore:</label>
+                <select id="new-sensor-type" class="form-input" onchange="onSensorTypeChanged(this.value)">
+                  <option value="analog_pct">💧 Livello Acqua / Percentuale (0 - 100%)</option>
+                  <option value="temp_ds">🌡️ Sonda Temperatura Ausiliaria (°C)</option>
+                  <option value="digital">⚠️ Galleggiante Allarme Livello (ON/OFF)</option>
+                  <option value="analog_volt">⚡ Sensore Analogico Tensione / Pressione (0 - 3.3V)</option>
+                </select>
+              </div>
+
+              <div class="form-group" style="margin-bottom: 0;">
+                <label>Ingresso GPIO ESP32:</label>
+                <select id="new-sensor-pin" class="form-input">
+                  <option value="32">GPIO 32 (ADC1_CH4 / I/O Digitale)</option>
+                  <option value="33">GPIO 33 (ADC1_CH5 / I/O Digitale)</option>
+                  <option value="36">GPIO 36 / VP (ADC1_CH0 - Solo Ingresso)</option>
+                  <option value="39">GPIO 39 / VN (ADC1_CH3 - Solo Ingresso)</option>
+                  <option value="13">GPIO 13 (I/O Digitale)</option>
+                  <option value="14">GPIO 14 (I/O Digitale)</option>
+                  <option value="21">GPIO 21 (I/O Digitale)</option>
+                  <option value="22">GPIO 22 (I/O Digitale)</option>
+                  <option value="27">GPIO 27 (I/O Digitale)</option>
+                </select>
+              </div>
+
+              <div class="form-group" style="margin-bottom: 0;">
+                <label>Unità di Misura:</label>
+                <input type="text" id="new-sensor-unit" class="form-input" value="%" style="max-width: 120px;">
+              </div>
+            </div>
+
+            <button class="btn btn-primary" onclick="addNewExtraSensor()">➕ Aggiungi Questa Sonda all'Impianto</button>
+          </div>
+        </div>
+
+        <!-- 4. INFO HARDWARE & RETE -->
+        <div class="card">
+          <div class="card-header"><span class="card-title">💻 Informazioni Hardware & Rete</span></div>
+          <div class="stat-row"><span>Microcontrollore:</span><b>ESP32 Dual-Core 240MHz</b></div>
+          <div class="stat-row"><span>Memoria Heap Libera:</span><b id="sys-heap">-- KB</b></div>
+          <div class="stat-row"><span>Indirizzo IP:</span><b id="sys-ip">127.0.0.1</b></div>
+          <div class="stat-row"><span>Rete Wi-Fi Attiva:</span><b id="sys-ssid">--</b></div>
+          <div class="stat-row"><span>Intensità Segnale:</span><b id="sys-rssi">-- dBm</b></div>
+          <div class="stat-row"><span>Nome mDNS:</span><b>http://aeroponica.local</b></div>
+        </div>
+
+        <!-- 5. SOGLIE ALLARME -->
+        <div class="card">
+          <div class="card-header"><span class="card-title">⚠️ Soglie Allarmi Soluzione</span></div>
+          <div class="form-group"><label>Temperatura Acqua Max (°C):</label><input type="number" id="cfg-temp-max" class="form-input" value="24.0" step="0.5"></div>
+          <div class="form-group"><label>pH Range Ottimale (Min - Max):</label><div style="display: flex; gap: 8px;"><input type="number" id="cfg-ph-min" class="form-input" value="5.5" step="0.1"><input type="number" id="cfg-ph-max" class="form-input" value="6.5" step="0.1"></div></div>
+          <div class="form-group"><label>EC Range Ottimale (µS/cm):</label><div style="display: flex; gap: 8px;"><input type="number" id="cfg-ec-min" class="form-input" value="1200" step="10"><input type="number" id="cfg-ec-max" class="form-input" value="2200" step="10"></div></div>
+          <button class="btn btn-primary" onclick="saveThresholds()">💾 Salva Soglie Allarme</button>
+          <div id="cfg-thresholds-status" style="font-size: 0.8rem; color: var(--text-muted); margin-top: 8px;"></div>
+        </div>
+
+      </div>
+
+      <!-- 6. STRUMENTI MANUTENZIONE -->
+      <div class="card" style="margin-top: 20px;">
+        <div class="card-header"><span class="card-title">🛠️ Strumenti di Manutenzione</span></div>
+        <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 15px;">Riavvia il modulo ESP32 da remoto o esporta la configurazione.</p>
+        <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+          <button class="btn btn-danger" onclick="rebootESP32()">🔄 Riavvia ESP32</button>
+          <button class="btn btn-outline" onclick="exportConfigJson()">📥 Esporta Configurazione JSON</button>
+        </div>
+      </div>
+
+      <!-- 7. AGGIORNAMENTO FIRMWARE DA GITHUB -->
+      <div class="card" style="margin-top: 20px;">
+        <div class="card-header"><span class="card-title">⬆️ Aggiornamento Firmware (GitHub)</span></div>
+        <div class="stat-row"><span>Versione installata:</span><b id="fw-version">--</b></div>
+        <div class="stat-row"><span>Ultima versione su GitHub:</span><b id="upd-latest">--</b></div>
+        <div class="stat-row"><span>Token GitHub:</span><b id="gh-token-status">--</b></div>
+        <p style="color: var(--text-muted); font-size: 0.85rem; margin: 10px 0;">
+          Il repository è privato: serve un token GitHub <b>fine-grained</b>, di sola lettura
+          (<b>Contents: Read-only</b>), valido solo per il repository <b>aereoponica</b>.
+          Incollalo qui: viene salvato solo nella memoria dell'ESP32 e non viene mai mostrato.
+          Lascia il campo vuoto e premi Salva per rimuoverlo.
+        </p>
+        <div class="form-group"><label>Token GitHub (fine-grained, read-only):</label>
+          <input type="password" id="gh-token-input" class="form-input" placeholder="github_pat_..." autocomplete="off"></div>
+        <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+          <button class="btn btn-outline" onclick="saveGithubToken()">💾 Salva Token</button>
+          <button class="btn btn-primary" onclick="checkFirmwareUpdate()">🔎 Controlla Aggiornamenti</button>
+          <button class="btn btn-danger" id="btn-do-update" onclick="doFirmwareUpdate()" style="display: none;">⬆️ Aggiorna Ora</button>
+        </div>
+        <div id="upd-status" style="font-size: 0.85rem; color: var(--text-muted); margin-top: 10px;">Mai controllato</div>
+      </div>
+
+      <!-- 8. ACCESSO REMOTO EMQX -->
+      <div class="card" style="margin-top: 20px;">
+        <div class="card-header"><span class="card-title">🌍 Accesso Remoto (EMQX Cloud)</span></div>
+        <div class="stat-row"><span>Stato connessione:</span><b id="mqtt-status">--</b></div>
+        <p style="color: var(--text-muted); font-size: 0.85rem; margin: 10px 0;">
+          Con l'accesso remoto attivo l'ESP32 si collega al broker EMQX Cloud (MQTT cifrato)
+          e puoi vedere e comandare l'impianto da ovunque con la dashboard remota.
+          Utente e password EMQX vengono salvati solo nella memoria dell'ESP32 e non vengono
+          mai mostrati. Lascia la password vuota per mantenere quella già salvata.
+        </p>
+        <div class="form-group"><label>Host EMQX:</label>
+          <input type="text" id="mqtt-host" class="form-input" placeholder="xxxx.emqxsl.com" autocomplete="off"></div>
+        <div class="form-group"><label>Utente EMQX (per l'ESP32):</label>
+          <input type="text" id="mqtt-user" class="form-input" placeholder="utente" autocomplete="off"></div>
+        <div class="form-group"><label>Password EMQX:</label>
+          <input type="password" id="mqtt-pass" class="form-input" placeholder="••••••••" autocomplete="off"></div>
+        <div class="form-group"><label style="display: flex; align-items: center; gap: 8px;">
+          <input type="checkbox" id="mqtt-enabled"> Abilita accesso remoto</label></div>
+        <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+          <button class="btn btn-primary" onclick="saveMqttConfig()">💾 Salva e Collega</button>
+          <button class="btn btn-outline" onclick="clearMqttConfig()">🗑️ Rimuovi Credenziali</button>
+        </div>
+      </div>
+    </div>
+
+    <footer>
+      <div>ESP32 Aeroponics • Rete: <span id="wifi-ssid">WiFi</span> (IP: <span id="esp-ip">--</span>)</div>
+      <div>Segnale WiFi: <span id="wifi-rssi">-- dBm</span></div>
+    </footer>
   </div>
 
-  <div class="card">
-    <div class="card-title">🪴 Vasi e pompe</div>
-    <div id="pots"></div>
-  </div>
 
-  <div class="row">
-    <button class="btn btn-outline" onclick="disconnectMqtt()">Disconnetti</button>
-    <button class="btn btn-outline" onclick="forgetCredentials()">Dimentica credenziali</button>
-  </div>
-</div>
+  <script>
+  /*REMOTE_SHIM_START*/
+  // ============================================================
+  // Trasporto remoto MQTT (EMQX Cloud) con interfaccia WebSocket.
+  // Generato da tools/build_remote.py: NON modificare a mano in
+  // remote/index.html, modifica lo shim in tools/build_remote.py.
+  // La dashboard sopra resta quella locale, identica: cambia solo
+  // il trasporto (MQTT invece del WebSocket dell'ESP32).
+  // Credenziali: inserite dall'utente, solo in localStorage.
+  // ============================================================
+  (function () {
+    var LS_KEY = 'aeroponica_remote_mqtt';
+    var TOPIC_STATE = 'aereoponica/state';
+    var TOPIC_STATUS = 'aereoponica/status';
+    var TOPIC_CMD = 'aereoponica/cmd';
+    var MAX_CMD_BYTES = 511; // limite coda comandi MQTT del firmware
+    // Difesa in profondita': anche se una sezione solo-locale fosse
+    // visibile, queste azioni non partono mai da remoto. Il firmware
+    // le rifiuta comunque con la sua allowlist.
+    var LOCAL_ONLY_ACTIONS = [
+      'save_wifi_config', 'save_valve_pins', 'save_pin_config',
+      'save_github_token', 'save_mqtt_config', 'check_update',
+      'do_update', 'reboot_esp32'
+    ];
+    // Card della scheda Configurazione da nascondere da remoto
+    // (riconosciute dal titolo, cosi' la sorgente locale non cambia).
+    var LOCAL_ONLY_CARD_TITLES = [
+      'Configurazione Rete Wi-Fi',
+      'Assegnazione Ingressi Sonde',
+      'Assegnazione Uscite Valvole',
+      'Strumenti di Manutenzione',
+      'Aggiornamento Firmware (GitHub)',
+      'Accesso Remoto (EMQX Cloud)'
+    ];
 
-<script>
-  const TOPIC_STATE = 'aereoponica/state';
-  const TOPIC_CMD = 'aereoponica/cmd';
-  const TOPIC_STATUS = 'aereoponica/status';
-  const LS_KEY = 'aeroponica_remote_mqtt';
-  let client = null;
-  let lastState = null;
-  let lastStateAt = 0;
-  let espOnline = null;
+    var transport = {
+      client: null,          // client MQTT.js
+      socket: null,          // ultima istanza RemoteMqttSocket creata
+      credentials: null,     // {host, user, pass} in memoria
+      loggedOut: false,      // true dopo Esci: niente auto-login
+      authFailed: false,     // true dopo credenziali rifiutate
+      espOnline: null,       // da aereoponica/status (null = ignoto)
+      lastStateAt: 0,        // ultimo state ricevuto (ms)
+      connectedAt: 0         // ultima connessione MQTT riuscita (ms)
+    };
 
-  function escapeHtml(v) {
-    return String(v === null || v === undefined ? '' : v)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-  }
-  function setPill(text, cls) {
-    const el = document.getElementById('conn-pill');
-    el.innerText = text;
-    el.className = 'pill' + (cls ? ' ' + cls : '');
-  }
-  function showBanner(text) {
-    const b = document.getElementById('banner');
-    b.innerText = text || '';
-    b.style.display = text ? 'block' : 'none';
-  }
+    function el(id) { return document.getElementById(id); }
 
-  // Precompila da localStorage (solo questo browser)
-  try {
-    const saved = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
-    if (saved) {
-      if (saved.host) document.getElementById('login-host').value = saved.host;
-      if (saved.user) document.getElementById('login-user').value = saved.user;
-      if (saved.pass) document.getElementById('login-pass').value = saved.pass;
+    function loadSavedCredentials() {
+      try {
+        var saved = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+        if (saved && saved.host && saved.user && saved.pass) return saved;
+      } catch (e) { /* localStorage non disponibile */ }
+      return null;
     }
-  } catch (e) { /* localStorage non disponibile: accesso manuale */ }
-
-  function connectMqtt() {
-    const host = document.getElementById('login-host').value.trim();
-    const user = document.getElementById('login-user').value.trim();
-    const pass = document.getElementById('login-pass').value;
-    const err = document.getElementById('login-error');
-    err.style.display = 'none';
-    if (!host || !user || !pass) {
-      err.innerText = 'Servono host, utente e password EMQX.';
-      err.style.display = 'block';
-      return;
+    function saveCredentials(creds) {
+      try { localStorage.setItem(LS_KEY, JSON.stringify(creds)); } catch (e) {}
     }
-    if (typeof mqtt === 'undefined') {
-      err.innerText = 'Libreria MQTT non caricata (serve connessione internet per il CDN). Ricarica la pagina.';
-      err.style.display = 'block';
-      return;
+    function forgetCredentials() {
+      try { localStorage.removeItem(LS_KEY); } catch (e) {}
+      transport.credentials = null;
+      if (el('remote-login-user')) el('remote-login-user').value = '';
+      if (el('remote-login-pass')) el('remote-login-pass').value = '';
     }
-    try { localStorage.setItem(LS_KEY, JSON.stringify({ host: host, user: user, pass: pass })); } catch (e) {}
-    document.getElementById('login-btn').disabled = true;
-    setPill('Connessione…', '');
 
-    client = mqtt.connect('wss://' + host + ':8084/mqtt', {
-      username: user,
-      password: pass,
-      clientId: 'aeroponica-remote-' + Math.random().toString(16).slice(2, 10),
-      clean: true,
-      reconnectPeriod: 5000,
-      connectTimeout: 15000
-    });
+    function showLogin(errorText) {
+      var overlay = el('remote-login-overlay');
+      if (overlay) overlay.style.display = 'flex';
+      var err = el('remote-login-error');
+      if (err) {
+        err.innerText = errorText || '';
+        err.style.display = errorText ? 'block' : 'none';
+      }
+      var btn = el('remote-login-btn');
+      if (btn) btn.disabled = false;
+    }
+    function hideLogin() {
+      var overlay = el('remote-login-overlay');
+      if (overlay) overlay.style.display = 'none';
+    }
+    function setHeaderStatus(text, connected) {
+      var dot = el('ws-dot');
+      var statusText = el('ws-status');
+      if (dot) {
+        if (connected) dot.classList.add('connected');
+        else dot.classList.remove('connected');
+      }
+      if (statusText) statusText.innerText = text;
+    }
 
-    client.on('connect', function () {
-      setPill('🟢 Connesso a EMQX', 'ok');
-      document.getElementById('login-card').style.display = 'none';
-      document.getElementById('plant').style.display = 'block';
-      client.subscribe([TOPIC_STATE, TOPIC_STATUS], { qos: 1 });
-    });
-    client.on('reconnect', function () { setPill('Riconnessione…', ''); });
-    client.on('offline', function () { setPill('⚪ Offline', 'bad'); });
-    client.on('error', function (e) {
-      setPill('⚪ Errore connessione', 'bad');
-      const errEl = document.getElementById('login-error');
-      errEl.innerText = 'Connessione fallita: controlla host, utente e password EMQX. (' + (e && e.message ? e.message : 'errore') + ')';
-      errEl.style.display = 'block';
-      document.getElementById('login-btn').disabled = false;
-    });
-    client.on('message', function (topic, payload) {
-      const text = payload.toString();
-      if (topic === TOPIC_STATUS) {
-        espOnline = (text.trim() === 'online');
-        updateBanner();
+    function updateBanner() {
+      var banner = el('remote-offline-banner');
+      if (!banner) return;
+      var text = '';
+      if (transport.client && transport.espOnline === false) {
+        text = '⚠️ ESP32 offline: i dati mostrati sono l\'ultimo stato ' +
+               'ricevuto e i comandi non arriveranno finche\' l\'impianto ' +
+               'non torna online (alimentazione/Wi-Fi di casa).';
+      } else if (transport.client && transport.lastStateAt &&
+                 Date.now() - transport.lastStateAt > 15000) {
+        text = '⚠️ Nessun aggiornamento dall\'ESP32 da oltre 15 secondi: ' +
+               'potrebbe essere offline o senza Wi-Fi. I dati mostrati ' +
+               'potrebbero non essere attuali.';
+      } else if (transport.client && transport.connectedAt &&
+                 !transport.lastStateAt &&
+                 Date.now() - transport.connectedAt > 15000) {
+        text = '⚠️ Connesso a EMQX ma nessun dato dall\'ESP32: verifica ' +
+               'che l\'impianto sia acceso e con accesso remoto abilitato.';
+      }
+      banner.innerText = text;
+      banner.style.display = text ? 'block' : 'none';
+    }
+
+    function isAuthError(err) {
+      var msg = String((err && err.message) || err || '').toLowerCase();
+      return msg.indexOf('not authorized') >= 0 ||
+             msg.indexOf('bad username') >= 0 ||
+             msg.indexOf('bad user name') >= 0 ||
+             msg.indexOf('unauthorized') >= 0 ||
+             msg.indexOf('connack') >= 0;
+    }
+
+    function stopClient() {
+      if (transport.client) {
+        try { transport.client.end(true); } catch (e) {}
+        transport.client = null;
+      }
+    }
+
+    function startMqtt() {
+      var creds = transport.credentials;
+      if (!creds) { showLogin(''); return; }
+      if (typeof mqtt === 'undefined') {
+        showLogin('Libreria MQTT non caricata (serve connessione internet ' +
+                  'per il CDN). Ricarica la pagina.');
         return;
       }
-      if (topic === TOPIC_STATE) {
-        try {
-          lastState = JSON.parse(text);
-          lastStateAt = Date.now();
-          renderState();
-        } catch (e) { /* stato non valido: ignora */ }
+      stopClient();
+      transport.authFailed = false;
+      setHeaderStatus('Connessione EMQX...', false);
+      var client = mqtt.connect('wss://' + creds.host + ':8084/mqtt', {
+        username: creds.user,
+        password: creds.pass,
+        clientId: 'aeroponica-remote-' + Math.random().toString(16).slice(2, 10),
+        clean: true,
+        reconnectPeriod: 5000,
+        connectTimeout: 15000
+      });
+      transport.client = client;
+
+      client.on('connect', function () {
+        transport.connectedAt = Date.now();
+        hideLogin();
+        setHeaderStatus('Online (remoto)', true);
+        client.subscribe([TOPIC_STATE, TOPIC_STATUS], { qos: 1 });
+        var s = transport.socket;
+        if (s) {
+          s.readyState = RemoteMqttSocket.OPEN;
+          if (typeof s.onopen === 'function') s.onopen();
+        }
+        updateBanner();
+      });
+      client.on('reconnect', function () {
+        setHeaderStatus('Riconnessione EMQX...', false);
+        var s = transport.socket;
+        if (s && s.readyState === RemoteMqttSocket.OPEN) {
+          s.readyState = RemoteMqttSocket.CONNECTING;
+        }
+      });
+      client.on('offline', function () {
+        setHeaderStatus('Offline (remoto)', false);
+        var s = transport.socket;
+        if (s && s.readyState === RemoteMqttSocket.OPEN) {
+          s.readyState = RemoteMqttSocket.CONNECTING;
+        }
+      });
+      client.on('error', function (err) {
+        if (isAuthError(err)) {
+          // Credenziali rifiutate: fermare la riconnessione automatica,
+          // altrimenti MQTT.js riprova all'infinito in silenzio.
+          transport.authFailed = true;
+          stopClient();
+          var s = transport.socket;
+          if (s) s.readyState = RemoteMqttSocket.CONNECTING;
+          setHeaderStatus('Credenziali errate', false);
+          showLogin('Credenziali EMQX errate o non autorizzate. Controlla ' +
+                    'utente e password della dashboard remota (non quelli ' +
+                    'dell\'ESP32) e le maiuscole/minuscole, poi riprova.');
+          return;
+        }
+        setHeaderStatus('Errore connessione EMQX', false);
+        var s2 = transport.socket;
+        if (s2 && typeof s2.onerror === 'function') s2.onerror(err);
+      });
+      client.on('message', function (topic, payload) {
+        var text = payload.toString();
+        if (topic === TOPIC_STATUS) {
+          transport.espOnline = (text.trim() === 'online');
+          if (!transport.espOnline) setHeaderStatus('ESP32 offline', false);
+          else if (transport.client) setHeaderStatus('Online (remoto)', true);
+          updateBanner();
+          return;
+        }
+        if (topic === TOPIC_STATE) {
+          transport.lastStateAt = Date.now();
+          updateBanner();
+          var s = transport.socket;
+          if (s && typeof s.onmessage === 'function') {
+            s.onmessage({ data: text });
+          }
+        }
+      });
+    }
+
+    // --- Socket con interfaccia WebSocket, trasporto MQTT ---
+    function RemoteMqttSocket(url) {
+      this.url = url;
+      this.readyState = RemoteMqttSocket.CONNECTING;
+      this.onopen = null;
+      this.onmessage = null;
+      this.onclose = null;
+      this.onerror = null;
+      transport.socket = this;
+      if (transport.client && transport.client.connected) {
+        this.readyState = RemoteMqttSocket.OPEN;
+        var self = this;
+        setTimeout(function () {
+          if (typeof self.onopen === 'function') self.onopen();
+        }, 0);
+      } else if (!transport.loggedOut && !transport.authFailed) {
+        if (!transport.credentials) transport.credentials = loadSavedCredentials();
+        if (transport.credentials) {
+          if (!transport.client) startMqtt();
+        } else {
+          showLogin('');
+        }
+      } else {
+        showLogin('');
       }
-    });
-  }
+    }
+    RemoteMqttSocket.CONNECTING = 0;
+    RemoteMqttSocket.OPEN = 1;
+    RemoteMqttSocket.CLOSING = 2;
+    RemoteMqttSocket.CLOSED = 3;
 
-  function disconnectMqtt() {
-    if (client) { client.end(true); client = null; }
-    setPill('Non connesso', '');
-    document.getElementById('plant').style.display = 'none';
-    document.getElementById('login-card').style.display = 'block';
-    document.getElementById('login-btn').disabled = false;
-    showBanner('');
-  }
-  function forgetCredentials() {
-    try { localStorage.removeItem(LS_KEY); } catch (e) {}
-    document.getElementById('login-user').value = '';
-    document.getElementById('login-pass').value = '';
-    disconnectMqtt();
-  }
-
-  function updateBanner() {
-    if (espOnline === false) {
-      showBanner('⚠️ ESP32 offline: i dati mostrati sono l\'ultimo stato ricevuto e i comandi non arriveranno finché non torna online.');
-    } else if (lastStateAt && Date.now() - lastStateAt > 15000) {
-      showBanner('⚠️ Nessun aggiornamento da oltre 15 secondi: l\'ESP32 potrebbe essere offline o senza Wi-Fi.');
-    } else {
-      showBanner('');
-    }
-  }
-  setInterval(function () {
-    if (lastStateAt) {
-      const sec = Math.round((Date.now() - lastStateAt) / 1000);
-      document.getElementById('state-age').innerText = '(aggiornato ' + sec + ' s fa)';
-    }
-    updateBanner();
-  }, 1000);
-
-  function sendCmd(cmd) {
-    if (!client || !client.connected) { alert('Non sei connesso a EMQX.'); return; }
-    client.publish(TOPIC_CMD, JSON.stringify(cmd), { qos: 1 });
-  }
-  function sprayAll() {
-    if (confirm('Spruzzare tutti i vasi per 10 secondi? (le pompe non partono)')) {
-      sendCmd({ action: 'spray_all_now', durationSec: 10 });
-    }
-  }
-  function stopAll() {
-    if (!lastState || !lastState.pots) return;
-    if (confirm('Spegnere subito tutte le valvole e le pompe?')) {
-      lastState.pots.forEach(function (p) { sendCmd({ action: 'set_pot_valve', pot: p.id, state: 0 }); });
-    }
-  }
-  function potTest(id, name) {
-    if (confirm('Spruzzo di prova di 10 secondi su "' + name + '"?')) {
-      sendCmd({ action: 'spray_single_now', pot: id, durationSec: 10 });
-    }
-  }
-  function potManual(id, name, on) {
-    const msg = on
-      ? 'Accendere manualmente "' + name + '"? Si spegnerà da solo dopo massimo 10 minuti.'
-      : 'Spegnere "' + name + '"?';
-    if (confirm(msg)) sendCmd({ action: 'set_pot_valve', pot: id, state: on ? 1 : 0 });
-  }
-
-  function renderState() {
-    const d = lastState;
-    if (!d) return;
-    const setSensor = function (id, faultId, ok, text) {
-      document.getElementById(id).innerText = ok === false ? '--' : text;
-      document.getElementById(faultId).innerText = ok === false ? 'Sensore guasto' : '';
+    RemoteMqttSocket.prototype.send = function (data) {
+      var text = String(data);
+      var action = '';
+      try { action = JSON.parse(text).action || ''; } catch (e) {}
+      if (LOCAL_ONLY_ACTIONS.indexOf(action) >= 0) {
+        alert('Questa funzione e\' disponibile solo dalla dashboard ' +
+              'locale, in rete di casa.');
+        return;
+      }
+      var bytes = new TextEncoder().encode(text).length;
+      if (bytes > MAX_CMD_BYTES) {
+        alert('Comando troppo lungo per l\'invio da remoto (' + bytes +
+              ' byte, massimo ' + MAX_CMD_BYTES + '): accorcia i nomi ' +
+              'inseriti e riprova.');
+        return;
+      }
+      if (!transport.client || !transport.client.connected) {
+        alert('Non sei connesso a EMQX: comando non inviato.');
+        return;
+      }
+      transport.client.publish(TOPIC_CMD, text, { qos: 1 });
     };
-    setSensor('s-temp', 's-temp-fault', d.temp_ok, Number(d.temp).toFixed(1));
-    setSensor('s-ph', 's-ph-fault', d.ph_ok, Number(d.ph).toFixed(2));
-    setSensor('s-ec', 's-ec-fault', d.ec_ok, Math.round(Number(d.ec) * 1000));
-    setSensor('s-wl', 's-wl-fault', d.wl_ok, Number(d.waterLevel).toFixed(0));
-    document.getElementById('plant-meta').innerText =
-      'Firmware v' + (d.fw_version || '--') + ' • Ora impianto ' + (d.cur_time || '--:--') +
-      ' • Uptime ' + (d.uptime || '--') + ' • Wi-Fi ' + (d.rssi !== undefined ? d.rssi + ' dBm' : '--');
+    RemoteMqttSocket.prototype.close = function () {
+      this.readyState = RemoteMqttSocket.CLOSED;
+      if (typeof this.onclose === 'function') this.onclose();
+    };
 
-    const potsEl = document.getElementById('pots');
-    potsEl.innerHTML = (d.pots || []).map(function (p) {
-      const isPump = /pompa/i.test(p.name || '');
-      const icon = isPump ? '⚙️' : '🪴';
-      const stateTxt = p.valve ? '🟢 ACCESO' : '⚪ Spento';
-      const modeTxt = p.auto ? 'Automatico' : 'Manuale';
-      const cycleTxt = p.state === 'SPRAY' ? 'spruzzo' : 'pausa';
-      return '<div class="pot">' +
-        '<div class="pot-head"><span class="pot-name">' + icon + ' ' + escapeHtml(p.name) + '</span>' +
-        '<span class="pill' + (p.valve ? ' ok' : '') + '">' + stateTxt + '</span></div>' +
-        '<div class="pot-meta">' + modeTxt + ' • ' + cycleTxt + ', restano ' + escapeHtml(p.remainingSec) +
-        ' s • ciclo ' + escapeHtml(p.spraySec) + 's/' + escapeHtml(p.pauseSec) + 's • GPIO ' + escapeHtml(p.pin) + '</div>' +
-        '<div class="row">' +
-          '<button class="btn btn-blue" onclick="potTest(' + Number(p.id) + ', this.dataset.name)" data-name="' + escapeHtml(p.name) + '">💦 Test 10 s</button>' +
-          (p.valve
-            ? '<button class="btn btn-rose" onclick="potManual(' + Number(p.id) + ', this.dataset.name, false)" data-name="' + escapeHtml(p.name) + '">Spegni</button>'
-            : '<button class="btn btn-amber" onclick="potManual(' + Number(p.id) + ', this.dataset.name, true)" data-name="' + escapeHtml(p.name) + '">Accendi</button>') +
-        '</div></div>';
-    }).join('');
-  }
-</script>
+    // La dashboard locale ha un fallback HTTP (/api/status, /api/cmd)
+    // verso l'ESP32: da remoto quegli endpoint non esistono sull'hosting
+    // statico. Intercettiamoli: stato solo via MQTT, comandi solo via MQTT.
+    var nativeFetch = (typeof window !== 'undefined' && window.fetch)
+      ? window.fetch.bind(window) : null;
+    if (nativeFetch) {
+      window.fetch = function (url, options) {
+        var u = String(url || '');
+        if (u.indexOf('/api/status') >= 0) {
+          return new Promise(function () { /* mai risolta: stato via MQTT */ });
+        }
+        if (u.indexOf('/api/cmd') >= 0) {
+          alert('Non sei connesso a EMQX: comando non inviato.');
+          return Promise.reject(new Error('remoto: comando senza connessione MQTT'));
+        }
+        return nativeFetch(url, options);
+      };
+    }
+
+    function hideLocalOnlyCards() {
+      var titles = document.querySelectorAll('.card-title');
+      var firstHidden = null;
+      titles.forEach(function (titleEl) {
+        var title = titleEl.textContent || '';
+        for (var i = 0; i < LOCAL_ONLY_CARD_TITLES.length; i++) {
+          if (title.indexOf(LOCAL_ONLY_CARD_TITLES[i]) >= 0) {
+            var card = titleEl.closest ? titleEl.closest('.card') : null;
+            if (card) {
+              card.style.display = 'none';
+              if (!firstHidden) firstHidden = card;
+            }
+            break;
+          }
+        }
+      });
+      if (firstHidden && firstHidden.parentNode &&
+          !el('remote-local-only-note')) {
+        var note = document.createElement('div');
+        note.className = 'card';
+        note.id = 'remote-local-only-note';
+        note.innerHTML =
+          '<div class="card-header"><span class="card-title">' +
+          '🔒 Sezioni solo locali</span></div>' +
+          '<p class="remote-local-only-note">Da remoto controlli tutto ' +
+          'il resto come in locale. Restano disponibili solo dalla ' +
+          'dashboard in rete di casa: configurazione Wi-Fi, assegnazione ' +
+          'pin sonde/valvole, riavvio ESP32, aggiornamento firmware e ' +
+          'token GitHub, credenziali EMQX dell\'ESP32.</p>';
+        firstHidden.parentNode.insertBefore(note, firstHidden);
+      }
+    }
+
+    function addLogoutButton() {
+      var headerStatus = document.querySelector('.header-status');
+      if (!headerStatus || el('remote-logout-btn')) return;
+      var badge = document.createElement('div');
+      badge.className = 'status-badge';
+      var btn = document.createElement('button');
+      btn.id = 'remote-logout-btn';
+      btn.className = 'btn btn-outline';
+      btn.style.padding = '4px 10px';
+      btn.innerText = '🔐 Esci';
+      btn.addEventListener('click', function () {
+        transport.loggedOut = true;
+        stopClient();
+        transport.espOnline = null;
+        transport.lastStateAt = 0;
+        transport.connectedAt = 0;
+        var s = transport.socket;
+        if (s) s.readyState = RemoteMqttSocket.CONNECTING;
+        setHeaderStatus('Disconnesso', false);
+        updateBanner();
+        showLogin('');
+      });
+      badge.appendChild(btn);
+      headerStatus.appendChild(badge);
+    }
+
+    function initRemoteUi() {
+      hideLocalOnlyCards();
+      addLogoutButton();
+      var saved = loadSavedCredentials();
+      if (saved) {
+        if (el('remote-login-host')) el('remote-login-host').value = saved.host;
+        if (el('remote-login-user')) el('remote-login-user').value = saved.user;
+        if (el('remote-login-pass')) el('remote-login-pass').value = saved.pass;
+      }
+      var loginBtn = el('remote-login-btn');
+      if (loginBtn) {
+        loginBtn.addEventListener('click', function () {
+          var host = (el('remote-login-host').value || '').trim();
+          var user = (el('remote-login-user').value || '').trim();
+          var pass = el('remote-login-pass').value || '';
+          if (!host || !user || !pass) {
+            showLogin('Servono host, utente e password EMQX.');
+            return;
+          }
+          transport.credentials = { host: host, user: user, pass: pass };
+          saveCredentials(transport.credentials);
+          transport.loggedOut = false;
+          transport.authFailed = false;
+          loginBtn.disabled = true;
+          showLogin('');
+          var err = el('remote-login-error');
+          if (err) err.style.display = 'none';
+          startMqtt();
+        });
+      }
+      var forgetBtn = el('remote-forget-btn');
+      if (forgetBtn) {
+        forgetBtn.addEventListener('click', function () {
+          forgetCredentials();
+          showLogin('Credenziali salvate dimenticate in questo browser.');
+        });
+      }
+      ['remote-login-host', 'remote-login-user', 'remote-login-pass']
+        .forEach(function (id) {
+          var input = el(id);
+          if (input) {
+            input.addEventListener('keydown', function (ev) {
+              if (ev.key === 'Enter' && loginBtn) loginBtn.click();
+            });
+          }
+        });
+      setInterval(updateBanner, 1000);
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initRemoteUi);
+    } else {
+      initRemoteUi();
+    }
+
+    window.RemoteMqttSocket = RemoteMqttSocket;
+    // Solo per i test automatici (tools/test_remote_shim.js)
+    window.__remoteTransport = transport;
+  })();
+  /*REMOTE_SHIM_END*/
+  </script>
+
+  <script>
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+      document.querySelectorAll('.tab-pane').forEach(pane => pane.classList.remove('active'));
+
+      const targetPane = document.getElementById('tab-' + tabId);
+      if (targetPane) targetPane.classList.add('active');
+
+      const buttons = document.querySelectorAll('.tab-btn');
+      buttons.forEach(btn => {
+        if (btn.getAttribute('onclick') && btn.getAttribute('onclick').includes(tabId)) {
+          btn.classList.add('active');
+        }
+      });
+
+      if (tabId === 'grafici' && chart) {
+        setTimeout(() => chart.resize(), 100);
+      }
+    }
+
+    let ws;
+    let wsProtocol = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
+    let wsHost = window.location.hostname || '127.0.0.1';
+    let wsPort = (window.location.port && window.location.port !== '80' && window.location.port !== '') ? window.location.port : '81';
+    let wsUrl = wsProtocol + wsHost + ':' + wsPort + '/';
+    if (window.location.protocol === 'file:') wsUrl = 'ws://127.0.0.1:8080/';
+
+    let stats = { tMin: null, tMax: null, pMin: null, pMax: null, eMin: null, eMax: null };
+    let chart;
+    const maxDataPoints = 40;
+    let currentPots = [];
+    let lastPotsCount = 0;
+    let currentWaterRaw = 0;
+    let wlCalibInitialized = false;
+    const SAFE_OUTPUT_PINS = [16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33, 13, 14, 15];
+
+    // Escape per nomi/valori interpolati in innerHTML (nomi vasi/sensori sono input utente)
+    function escapeHtml(v) {
+      return String(v === null || v === undefined ? '' : v)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    // Soglie allarme utente (da telemetria th_*); null finche' il firmware non le invia.
+    // ecMin/ecMax in mS/cm come nel protocollo; la UI le mostra in uS/cm.
+    let currentThresholds = null;
+    let pendingThresholds = null;
+
+    function initChart() {
+      // Offline / Access Point: Chart.js (CDN) puo' mancare. I grafici degradano,
+      // ma dati e comandi devono funzionare: mai lanciare eccezioni da qui.
+      const offlineMsg = document.getElementById('chart-offline-msg');
+      if (typeof Chart === 'undefined') {
+        if (offlineMsg) offlineMsg.style.display = 'block';
+        console.warn('Chart.js non disponibile (offline?): grafici disattivati, dashboard attiva.');
+        return;
+      }
+      try {
+      const ctx = document.getElementById('sensorChartFull').getContext('2d');
+      chart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: [],
+          datasets: [
+            { label: 'Temp (°C)', borderColor: '#06b6d4', backgroundColor: 'rgba(6, 182, 212, 0.1)', data: [], yAxisID: 'yTemp', tension: 0.35 },
+            { label: 'pH', borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.1)', data: [], yAxisID: 'yPH', tension: 0.35 },
+            { label: 'EC (µS/cm)', borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.1)', data: [], yAxisID: 'yEC', tension: 0.35 }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false, animation: { duration: 200 },
+          scales: {
+            x: { grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#64748b', maxTicksLimit: 10 } },
+            yTemp: { type: 'linear', position: 'left', min: 10, max: 35, grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#06b6d4' } },
+            yPH: { type: 'linear', position: 'right', min: 4.0, max: 10.0, grid: { drawOnChartArea: false }, ticks: { color: '#10b981' } },
+            yEC: { type: 'linear', position: 'right', min: 0, max: 3500, grid: { drawOnChartArea: false }, ticks: { color: '#f59e0b' } }
+          },
+          plugins: { legend: { labels: { color: '#cbd5e1' } } }
+        }
+      });
+      } catch (e) {
+        chart = undefined;
+        if (offlineMsg) offlineMsg.style.display = 'block';
+        console.warn('Errore inizializzazione grafici, dashboard comunque attiva:', e);
+      }
+    }
+
+    function addDataPoint(timeStr, temp, ph, ec) {
+      const ecUS = ec * 1000;
+      if (chart) {
+      if (chart.data.labels.length >= maxDataPoints) {
+        chart.data.labels.shift();
+        chart.data.datasets[0].data.shift();
+        chart.data.datasets[1].data.shift();
+        chart.data.datasets[2].data.shift();
+      }
+      chart.data.labels.push(timeStr);
+      chart.data.datasets[0].data.push(temp);
+      chart.data.datasets[1].data.push(ph);
+      chart.data.datasets[2].data.push(ecUS);
+      chart.update();
+      }
+
+      if (stats.tMin === null || temp < stats.tMin) stats.tMin = temp;
+      if (stats.tMax === null || temp > stats.tMax) stats.tMax = temp;
+      if (stats.pMin === null || ph < stats.pMin) stats.pMin = ph;
+      if (stats.pMax === null || ph > stats.pMax) stats.pMax = ph;
+      if (stats.eMin === null || ecUS < stats.eMin) stats.eMin = ecUS;
+      if (stats.eMax === null || ecUS > stats.eMax) stats.eMax = ecUS;
+
+      document.getElementById('stat-temp-min').innerText = stats.tMin.toFixed(1) + '°C';
+      document.getElementById('stat-temp-cur').innerText = temp.toFixed(1) + '°C';
+      document.getElementById('stat-temp-max').innerText = stats.tMax.toFixed(1) + '°C';
+
+      document.getElementById('stat-ph-min').innerText = stats.pMin.toFixed(2);
+      document.getElementById('stat-ph-cur').innerText = ph.toFixed(2);
+      document.getElementById('stat-ph-max').innerText = stats.pMax.toFixed(2);
+
+      document.getElementById('stat-ec-min').innerText = stats.eMin.toFixed(0) + ' µS/cm';
+      document.getElementById('stat-ec-cur').innerText = ecUS.toFixed(0) + ' µS/cm';
+      document.getElementById('stat-ec-max').innerText = stats.eMax.toFixed(0) + ' µS/cm';
+    }
+
+    function clearChart() {
+      if (chart) {
+        chart.data.labels = [];
+        chart.data.datasets.forEach(d => d.data = []);
+        chart.update();
+      }
+      stats = { tMin: null, tMax: null, pMin: null, pMax: null, eMin: null, eMax: null };
+      ['stat-temp-min','stat-temp-cur','stat-temp-max','stat-ph-min','stat-ph-cur','stat-ph-max',
+       'stat-ec-min','stat-ec-cur','stat-ec-max'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.innerText = '--';
+      });
+    }
+
+    let isHttpPolling = false;
+
+    function fetchStatusHttp() {
+      fetch('/api/status')
+        .then(r => {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return r.json();
+        })
+        .then(data => {
+          handleIncomingData(data);
+          const dot = document.getElementById('ws-dot');
+          const statusText = document.getElementById('ws-status');
+          if (dot) dot.classList.add('connected');
+          if (statusText) {
+            if (ws && ws.readyState === RemoteMqttSocket.OPEN) {
+              statusText.innerText = "Online";
+            } else {
+              statusText.innerText = "Online (HTTP)";
+            }
+          }
+        })
+        .catch(err => {
+          if (!ws || ws.readyState !== RemoteMqttSocket.OPEN) {
+            const dot = document.getElementById('ws-dot');
+            const statusText = document.getElementById('ws-status');
+            if (dot) dot.classList.remove('connected');
+            if (statusText) statusText.innerText = "Disconnesso";
+          }
+        });
+    }
+
+    function startHttpPolling() {
+      if (!isHttpPolling) {
+        isHttpPolling = true;
+        fetchStatusHttp();
+        setInterval(() => {
+          if (!ws || ws.readyState !== RemoteMqttSocket.OPEN) {
+            fetchStatusHttp();
+          }
+        }, 1200);
+      }
+    }
+
+    function connectWebSocket() {
+      startHttpPolling();
+
+      const dot = document.getElementById('ws-dot');
+      const statusText = document.getElementById('ws-status');
+      
+      try {
+        ws = new RemoteMqttSocket(wsUrl);
+
+        ws.onopen = function() {
+          dot.classList.add('connected');
+          statusText.innerText = "Online";
+        };
+
+        ws.onmessage = function(event) {
+          try {
+            const data = JSON.parse(event.data);
+            handleIncomingData(data);
+          } catch(e) { console.error("JSON error:", e); }
+        };
+
+        ws.onclose = function() {
+          if (statusText && statusText.innerText !== "Online (HTTP)") {
+            statusText.innerText = "Riconnessione WS...";
+          }
+          setTimeout(connectWebSocket, 4000);
+        };
+
+        ws.onerror = function() {
+          try { ws.close(); } catch(e){}
+        };
+      } catch(e) {
+        console.warn("WebSocket non disponibile, uso HTTP:", e);
+      }
+    }
+
+    function handleIncomingData(data) {
+      // Aggiornamento firmware da GitHub: versione, token (solo impostato si/no),
+      // esito controllo e pulsante Aggiorna solo se c'e' una versione nuova.
+      if (data.fw_version !== undefined) {
+        document.getElementById('fw-version').innerText = 'v' + data.fw_version;
+      }
+      if (data.gh_token_set !== undefined) {
+        document.getElementById('gh-token-status').innerText = data.gh_token_set ? 'Impostato ✓' : 'Non impostato';
+      }
+      if (data.upd_latest !== undefined) {
+        document.getElementById('upd-latest').innerText = data.upd_latest ? ('v' + data.upd_latest) : '--';
+      }
+      if (data.upd_status !== undefined) {
+        document.getElementById('upd-status').innerText = data.upd_status;
+      }
+      if (data.upd_available !== undefined) {
+        const updBtn = document.getElementById('btn-do-update');
+        updBtn.style.display = data.upd_available ? '' : 'none';
+        updBtn.disabled = !data.upd_available;
+        if (data.upd_available && data.upd_latest) {
+          updBtn.innerText = '⬆️ Aggiorna Ora a v' + data.upd_latest;
+        }
+      }
+      // Accesso remoto EMQX: stato e config (mai la password in telemetria)
+      if (data.mqtt_status !== undefined) {
+        document.getElementById('mqtt-status').innerText =
+          (data.mqtt_connected ? '🟢 ' : '⚪ ') + data.mqtt_status;
+      }
+      const setMqttIfIdle = (id, val) => {
+        const el = document.getElementById(id);
+        if (el && val !== undefined && document.activeElement !== el) el.value = val;
+      };
+      setMqttIfIdle('mqtt-host', data.mqtt_host);
+      setMqttIfIdle('mqtt-user', data.mqtt_user);
+      if (data.mqtt_enabled !== undefined) {
+        const cb = document.getElementById('mqtt-enabled');
+        if (cb && document.activeElement !== cb) cb.checked = !!data.mqtt_enabled;
+      }
+      if (data.mqtt_pass_set !== undefined) {
+        document.getElementById('mqtt-pass').placeholder =
+          data.mqtt_pass_set ? '•••••••• (salvata: lascia vuoto per mantenerla)' : 'password EMQX';
+      }
+      // Soglie allarme salvate sul firmware (th_*): popolano i campi cfg-* e
+      // guidano gli allarmi visivi. EC in mS/cm nel protocollo, uS/cm in UI.
+      if (data.th_temp_max !== undefined || data.th_ph_min !== undefined ||
+          data.th_ph_max !== undefined || data.th_ec_min !== undefined ||
+          data.th_ec_max !== undefined) {
+        currentThresholds = {
+          tempMax: (data.th_temp_max !== undefined) ? Number(data.th_temp_max) : null,
+          phMin: (data.th_ph_min !== undefined) ? Number(data.th_ph_min) : null,
+          phMax: (data.th_ph_max !== undefined) ? Number(data.th_ph_max) : null,
+          ecMin: (data.th_ec_min !== undefined) ? Number(data.th_ec_min) : null,
+          ecMax: (data.th_ec_max !== undefined) ? Number(data.th_ec_max) : null
+        };
+        const setIfIdle = (id, val, dec) => {
+          const el = document.getElementById(id);
+          if (el && val !== null && isFinite(val) && document.activeElement !== el) {
+            el.value = val.toFixed(dec);
+          }
+        };
+        setIfIdle('cfg-temp-max', currentThresholds.tempMax, 1);
+        setIfIdle('cfg-ph-min', currentThresholds.phMin, 1);
+        setIfIdle('cfg-ph-max', currentThresholds.phMax, 1);
+        setIfIdle('cfg-ec-min', currentThresholds.ecMin === null ? null : currentThresholds.ecMin * 1000, 0);
+        setIfIdle('cfg-ec-max', currentThresholds.ecMax === null ? null : currentThresholds.ecMax * 1000, 0);
+        // Conferma onesta: le soglie appena inviate risultano salvate solo
+        // quando la telemetria le rilegge uguali.
+        if (pendingThresholds) {
+          const close = (a, b) => (a === null || b === null) || Math.abs(a - b) < 0.011;
+          const thStatus = document.getElementById('cfg-thresholds-status');
+          if (close(currentThresholds.tempMax, pendingThresholds.tempMax) &&
+              close(currentThresholds.phMin, pendingThresholds.phMin) &&
+              close(currentThresholds.phMax, pendingThresholds.phMax) &&
+              close(currentThresholds.ecMin, pendingThresholds.ecMin) &&
+              close(currentThresholds.ecMax, pendingThresholds.ecMax)) {
+            if (thStatus) {
+              thStatus.style.color = 'var(--accent-green)';
+              thStatus.innerText = '✓ Soglie confermate dal firmware (rilette in telemetria).';
+            }
+            pendingThresholds = null;
+          }
+        }
+      }
+
+      if (data.temp !== undefined) {
+        document.getElementById('val-temp').innerText = Number(data.temp).toFixed(1);
+        const tempFill = Math.min(Math.max(((data.temp - 10) / (35 - 10)) * 100, 0), 100);
+        document.getElementById('temp-bar').style.width = tempFill + '%';
+        const tPill = document.getElementById('temp-pill');
+        if (data.temp_ok === false) {
+          document.getElementById('val-temp').innerText = '--';
+          document.getElementById('temp-bar').style.width = '0%';
+          tPill.innerText = "Sensore guasto"; tPill.className = "indicator-pill danger";
+        } else if (currentThresholds && currentThresholds.tempMax !== null) {
+          if (data.temp > currentThresholds.tempMax) { tPill.innerText = "Sopra soglia (" + currentThresholds.tempMax.toFixed(1) + "°C)"; tPill.className = "indicator-pill danger"; }
+          else { tPill.innerText = "Ottimale"; tPill.className = "indicator-pill"; }
+        } else if (data.temp >= 18 && data.temp <= 22) { tPill.innerText = "Ottimale"; tPill.className = "indicator-pill"; }
+        else if (data.temp > 24 || data.temp < 15) { tPill.innerText = "Critico"; tPill.className = "indicator-pill danger"; }
+        else { tPill.innerText = "Attenzione"; tPill.className = "indicator-pill warning"; }
+
+        const curTempEl = document.getElementById('calib-cur-temp');
+        if (curTempEl) curTempEl.innerText = Number(data.temp).toFixed(1) + ' °C';
+      }
+
+      if (data.raw_temp !== undefined) {
+        const rawEl = document.getElementById('calib-raw-temp');
+        if (rawEl) rawEl.innerText = Number(data.raw_temp).toFixed(1) + ' °C';
+      }
+
+      if (data.temp_offset !== undefined) {
+        const offEl = document.getElementById('calib-temp-offset');
+        if (offEl) {
+          const offVal = Number(data.temp_offset);
+          const sign = offVal > 0 ? '+' : '';
+          offEl.innerText = `${sign}${offVal.toFixed(2)} °C`;
+        }
+      }
+
+      if (data.ph !== undefined) {
+        document.getElementById('val-ph').innerText = Number(data.ph).toFixed(2);
+        const phFill = Math.min(Math.max(((data.ph - 4.0) / (10.0 - 4.0)) * 100, 0), 100);
+        document.getElementById('ph-bar').style.width = phFill + '%';
+        const phPill = document.getElementById('ph-pill');
+        if (data.ph_ok === false) {
+          document.getElementById('val-ph').innerText = '--';
+          document.getElementById('ph-bar').style.width = '0%';
+          phPill.innerText = "Sensore guasto"; phPill.className = "indicator-pill danger";
+        } else if (currentThresholds && currentThresholds.phMin !== null && currentThresholds.phMax !== null) {
+          if (data.ph >= currentThresholds.phMin && data.ph <= currentThresholds.phMax) { phPill.innerText = "Ottimale"; phPill.className = "indicator-pill"; }
+          else { phPill.innerText = "Fuori soglia (" + currentThresholds.phMin.toFixed(1) + "–" + currentThresholds.phMax.toFixed(1) + ")"; phPill.className = "indicator-pill danger"; }
+        } else if (data.ph >= 5.5 && data.ph <= 6.5) { phPill.innerText = "Ottimale"; phPill.className = "indicator-pill"; }
+        else if (data.ph < 5.0 || data.ph > 7.0) { phPill.innerText = "Fuori Range"; phPill.className = "indicator-pill danger"; }
+        else { phPill.innerText = "Accettabile"; phPill.className = "indicator-pill warning"; }
+      }
+
+      if (data.raw_v_ph !== undefined) {
+        const mv = Math.round(data.raw_v_ph * 1000);
+        document.getElementById('calib-live-v').innerText = `${data.raw_v_ph.toFixed(3)} V (${mv} mV)`;
+      }
+
+      if (data.calib_v7 !== undefined) {
+        document.getElementById('val-saved-v7').innerText = data.calib_v7.toFixed(3) + ' V';
+        const v7Input = document.getElementById('calib-ph-v7');
+        if (v7Input && !phVoltageDirty.v7 && document.activeElement !== v7Input) v7Input.value = data.calib_v7.toFixed(3);
+      }
+      if (data.calib_v4 !== undefined) {
+        document.getElementById('val-saved-v4').innerText = data.calib_v4.toFixed(3) + ' V';
+        const v4Input = document.getElementById('calib-ph-v4');
+        if (v4Input && !phVoltageDirty.v4 && document.activeElement !== v4Input) v4Input.value = data.calib_v4.toFixed(3);
+      }
+      if (data.calib_v10 !== undefined) {
+        document.getElementById('val-saved-v10').innerText = data.calib_v10.toFixed(3) + ' V';
+        const v10Input = document.getElementById('calib-ph-v10');
+        if (v10Input && !phVoltageDirty.v10 && document.activeElement !== v10Input) v10Input.value = data.calib_v10.toFixed(3);
+      }
+      if (data.ph_efficiency !== undefined) document.getElementById('calib-efficiency').innerText = data.ph_efficiency.toFixed(1) + '%';
+
+      // Aggiornamento EC (espressa in µS/cm, con equivalente in mS/cm e stima TDS)
+      if (data.ec !== undefined) {
+        const ecVal = Number(data.ec);
+        const ec_uS = Math.round(ecVal * 1000);
+        const ec_mS = ecVal;
+        const ppm = Math.round(ecVal * 500);
+
+        const ecDisplayEl = document.getElementById('val-ec');
+        if (ecDisplayEl) ecDisplayEl.innerText = ec_uS.toFixed(0);
+
+        const ecFill = Math.min(Math.max((ec_uS / 3500) * 100, 0), 100);
+        const ecBarEl = document.getElementById('ec-bar');
+        if (ecBarEl) ecBarEl.style.width = ecFill + '%';
+
+        const ecMsLabelEl = document.getElementById('ec-ms-label');
+        if (ecMsLabelEl) ecMsLabelEl.innerText = `${ec_mS.toFixed(2)} mS/cm`;
+
+        const ppmEl = document.getElementById('ppm-val');
+        if (ppmEl) ppmEl.innerText = `~${ppm} ppm`;
+
+        const ecPill = document.getElementById('ec-pill');
+        if (ecPill) {
+          if (data.ec_ok === false) {
+            if (ecDisplayEl) ecDisplayEl.innerText = '--';
+            if (ecBarEl) ecBarEl.style.width = '0%';
+            ecPill.innerText = "Sensore guasto"; ecPill.className = "indicator-pill danger";
+          } else if (currentThresholds && currentThresholds.ecMin !== null && currentThresholds.ecMax !== null) {
+            const ecMinUS = currentThresholds.ecMin * 1000;
+            const ecMaxUS = currentThresholds.ecMax * 1000;
+            if (ec_uS >= ecMinUS && ec_uS <= ecMaxUS) { ecPill.innerText = "Ottimale"; ecPill.className = "indicator-pill"; }
+            else { ecPill.innerText = "Fuori soglia (" + Math.round(ecMinUS) + "–" + Math.round(ecMaxUS) + " µS/cm)"; ecPill.className = "indicator-pill danger"; }
+          } else if (ec_uS >= 1200 && ec_uS <= 2200) { ecPill.innerText = "Ottimale"; ecPill.className = "indicator-pill"; }
+          else if (ec_uS < 800 || ec_uS > 2800) { ecPill.innerText = "Anomalo"; ecPill.className = "indicator-pill danger"; }
+          else { ecPill.innerText = "Medio"; ecPill.className = "indicator-pill warning"; }
+        }
+
+        // Scheda Calibrazione
+        const calibEcEl = document.getElementById('calib-ec-reading');
+        if (calibEcEl) calibEcEl.innerText = ec_uS.toFixed(0) + ' µS/cm';
+        const calibEcMsEl = document.getElementById('calib-ec-ms');
+        if (calibEcMsEl) calibEcMsEl.innerText = ec_mS.toFixed(2) + ' mS/cm';
+        const calibEcPpmEl = document.getElementById('calib-ec-ppm');
+        if (calibEcPpmEl) calibEcPpmEl.innerText = `~${ppm} ppm`;
+      }
+
+      if (data.raw_v_ec !== undefined) document.getElementById('calib-v-ec').innerText = data.raw_v_ec.toFixed(2) + ' V';
+      if (data.calib_ec_k !== undefined) document.getElementById('calib-ec-k').innerText = data.calib_ec_k.toFixed(3);
+
+      // Aggiornamento Livello Acqua (percentuale, ADC grezzo e calibrazione)
+      if (data.waterLevel !== undefined) {
+        const wl = Math.min(Math.max(Number(data.waterLevel), 0), 100);
+        const wlValEl = document.getElementById('val-wl');
+        const wlBarEl = document.getElementById('wl-bar');
+        const wlPill = document.getElementById('wl-pill');
+        if (wlValEl) wlValEl.innerText = wl.toFixed(1);
+        if (wlBarEl) wlBarEl.style.width = wl + '%';
+        if (wlPill) {
+          if (data.wl_ok === false) {
+            if (wlValEl) wlValEl.innerText = '--';
+            if (wlBarEl) wlBarEl.style.width = '0%';
+            wlPill.innerText = "Sensore guasto"; wlPill.className = "indicator-pill danger";
+          } else if (wl >= 50) { wlPill.innerText = "Ottimale"; wlPill.className = "indicator-pill"; }
+          else if (wl >= 25) { wlPill.innerText = "Basso"; wlPill.className = "indicator-pill warning"; }
+          else { wlPill.innerText = "Critico"; wlPill.className = "indicator-pill danger"; }
+        }
+        const calibWlEl = document.getElementById('calib-wl-reading');
+        if (calibWlEl) calibWlEl.innerText = wl.toFixed(1) + ' %';
+      }
+
+      if (data.waterLevelRaw !== undefined) {
+        currentWaterRaw = Number(data.waterLevelRaw);
+        const wlRawLabel = document.getElementById('wl-raw-label');
+        if (wlRawLabel) wlRawLabel.innerText = `ADC: ${Math.round(currentWaterRaw)}`;
+        const calibWlRawEl = document.getElementById('calib-wl-raw');
+        if (calibWlRawEl) calibWlRawEl.innerText = `${Math.round(currentWaterRaw)} ADC`;
+      }
+
+      if (data.wlMin !== undefined) {
+        const savedMinEl = document.getElementById('val-saved-wl-min');
+        if (savedMinEl) savedMinEl.innerText = Math.round(data.wlMin);
+        if (!wlCalibInitialized && document.activeElement !== document.getElementById('calib-wl-min')) {
+          const minInput = document.getElementById('calib-wl-min');
+          if (minInput) minInput.value = Math.round(data.wlMin);
+        }
+      }
+
+      if (data.wlMax !== undefined) {
+        const savedMaxEl = document.getElementById('val-saved-wl-max');
+        if (savedMaxEl) savedMaxEl.innerText = Math.round(data.wlMax);
+        if (!wlCalibInitialized && document.activeElement !== document.getElementById('calib-wl-max')) {
+          const maxInput = document.getElementById('calib-wl-max');
+          if (maxInput) maxInput.value = Math.round(data.wlMax);
+        }
+        const savedEl = document.getElementById('calib-wl-saved');
+        if (savedEl && data.wlMin !== undefined) {
+          savedEl.innerText = `${Math.round(data.wlMin)} → ${Math.round(data.wlMax)}`;
+        }
+        if (!wlCalibInitialized) wlCalibInitialized = true;
+      }
+
+      // Automazione Pompa Risalita su livello acqua
+      if (data.waterLevel !== undefined) {
+        const wlPumpLevelEl = document.getElementById('wl-pump-live-level');
+        if (wlPumpLevelEl) {
+          const wlPct = Math.min(Math.max(Number(data.waterLevel), 0), 100);
+          wlPumpLevelEl.innerText = wlPct.toFixed(1) + ' %';
+        }
+      }
+
+      if (data.wlPumpEnabled !== undefined) {
+        const wlPumpEnabledEl = document.getElementById('wl-pump-enabled');
+        if (wlPumpEnabledEl && document.activeElement !== wlPumpEnabledEl) {
+          wlPumpEnabledEl.checked = !!data.wlPumpEnabled;
+        }
+        const wlPumpPill = document.getElementById('wl-pump-status-pill');
+        if (wlPumpPill) {
+          wlPumpPill.innerText = data.wlPumpEnabled ? 'Attiva' : 'Disattivata';
+          wlPumpPill.className = data.wlPumpEnabled ? 'indicator-pill' : 'indicator-pill warning';
+        }
+      }
+
+      if (data.wlPumpThreshold !== undefined) {
+        const thEl = document.getElementById('wl-pump-threshold');
+        if (thEl && document.activeElement !== thEl) thEl.value = data.wlPumpThreshold;
+      }
+
+      if (data.wlPumpRunSec !== undefined) {
+        const runEl = document.getElementById('wl-pump-run');
+        if (runEl && document.activeElement !== runEl) runEl.value = data.wlPumpRunSec;
+      }
+
+      if (data.wlPumpCooldownSec !== undefined) {
+        const cdEl = document.getElementById('wl-pump-cooldown');
+        if (cdEl && document.activeElement !== cdEl) cdEl.value = data.wlPumpCooldownSec;
+      }
+
+      if (data.wlPumpMode !== undefined) {
+        const modeEl = document.getElementById('wl-pump-mode');
+        if (modeEl && document.activeElement !== modeEl) {
+          modeEl.value = (data.wlPumpMode === 'above') ? 'above' : 'below';
+        }
+        const modeLiveEl = document.getElementById('wl-pump-live-mode');
+        if (modeLiveEl) {
+          modeLiveEl.innerText = (data.wlPumpMode === 'above') ? 'Sopra soglia' : 'Sotto soglia';
+        }
+      }
+
+      if (data.wlPumpRunning !== undefined) {
+        const stateEl = document.getElementById('wl-pump-live-state');
+        if (stateEl) {
+          stateEl.innerText = data.wlPumpRunning ? 'ACCESA' : 'SPENTA';
+          stateEl.style.color = data.wlPumpRunning ? 'var(--accent-green)' : 'var(--text-muted)';
+        }
+        const remainingEl = document.getElementById('wl-pump-live-remaining');
+        if (remainingEl) {
+          remainingEl.innerText = (data.wlPumpRunning && data.wlPumpRemainingSec !== undefined)
+            ? ` (${data.wlPumpRemainingSec}s rimanenti)` : '';
+        }
+      }
+
+      const now = new Date();
+      const timeStr = now.getHours().toString().padStart(2, '0') + ':' + 
+                      now.getMinutes().toString().padStart(2, '0') + ':' + 
+                      now.getSeconds().toString().padStart(2, '0');
+      if (data.temp !== undefined && data.ph !== undefined && data.ec !== undefined) {
+        addDataPoint(timeStr, data.temp, data.ph, data.ec);
+      }
+
+      if (data.relay_active_low !== undefined) {
+        const rSelect = document.getElementById('cfg-relay-logic');
+        if (rSelect && document.activeElement !== rSelect) {
+          rSelect.value = data.relay_active_low ? 'low' : 'high';
+        }
+      }
+
+      if (data.valves_synced !== undefined) {
+        const sw = document.getElementById('sync-valves-switch');
+        const panel = document.getElementById('sync-controls-panel');
+        const pill = document.getElementById('sync-valves-pill');
+        if (sw && document.activeElement !== sw) sw.checked = !!data.valves_synced;
+        if (panel) panel.style.display = data.valves_synced ? 'block' : 'none';
+        if (pill) {
+          if (data.valves_synced) {
+            pill.innerText = "Sincronizzate 🔗";
+            pill.className = "indicator-pill";
+            pill.style.background = "rgba(6, 182, 212, 0.2)";
+            pill.style.color = "#38bdf8";
+          } else {
+            pill.innerText = "Indipendenti";
+            pill.className = "indicator-pill warning";
+            pill.style.background = "";
+            pill.style.color = "";
+          }
+        }
+      }
+
+      if (data.pots && Array.isArray(data.pots)) {
+        currentPots = data.pots;
+        renderDashboardSummary(data.pots);
+        updateValvesUI(data.pots);
+      }
+
+      if (data.dn_en !== undefined) {
+        var dnSw = document.getElementById('dn-enabled-switch');
+        if (dnSw) dnSw.checked = !!data.dn_en;
+        var dnBadge = document.getElementById('dn-time-badge');
+        if (dnBadge) {
+          var tStr = data.cur_time || '--:--';
+          dnBadge.innerText = (data.is_day ? 'Giorno ' : 'Notte ') + tStr;
+        }
+        var dHr = document.getElementById('dn-day-hr'); if (dHr && document.activeElement !== dHr) dHr.value = data.dn_d_hr;
+        var nHr = document.getElementById('dn-night-hr'); if (nHr && document.activeElement !== nHr) nHr.value = data.dn_n_hr;
+        var dSp = document.getElementById('dn-day-sp'); if (dSp && document.activeElement !== dSp) dSp.value = data.dn_d_sp;
+        var dPa = document.getElementById('dn-day-pa'); if (dPa && document.activeElement !== dPa) dPa.value = data.dn_d_pa;
+        var nSp = document.getElementById('dn-night-sp'); if (nSp && document.activeElement !== nSp) nSp.value = data.dn_n_sp;
+        var nPa = document.getElementById('dn-night-pa'); if (nPa && document.activeElement !== nPa) nPa.value = data.dn_n_pa;
+      }
+      if (data.uptime) document.getElementById('uptime-display').innerText = data.uptime;
+      if (data.ip) {
+        document.getElementById('esp-ip').innerText = data.ip;
+        document.getElementById('sys-ip').innerText = data.ip;
+      }
+      if (data.ssid) {
+        document.getElementById('wifi-ssid').innerText = data.ssid;
+        document.getElementById('sys-ssid').innerText = data.ssid;
+        const pill = document.getElementById('wifi-status-pill');
+        if (pill) {
+          pill.innerText = "Connesso: " + data.ssid;
+          pill.style.background = "rgba(16, 185, 129, 0.2)";
+          pill.style.color = "#10b981";
+        }
+      }
+      if (data.rssi) {
+        document.getElementById('wifi-rssi').innerText = data.rssi + " dBm";
+        document.getElementById('sys-rssi').innerText = data.rssi + " dBm";
+      }
+      if (data.heap) document.getElementById('sys-heap').innerText = data.heap + " KB";
+
+      const storedSsid = data.stored_ssid || data.ssid;
+      const ssidInput = document.getElementById('cfg-wifi-ssid');
+      if (storedSsid && ssidInput && document.activeElement !== ssidInput) {
+        if (!ssidInput.value) ssidInput.value = storedSsid;
+      }
+
+      if (data.pin_ph && document.getElementById('cfg-pin-ph')) document.getElementById('cfg-pin-ph').value = data.pin_ph;
+      if (data.pin_ec && document.getElementById('cfg-pin-ec')) document.getElementById('cfg-pin-ec').value = data.pin_ec;
+      if (data.pin_temp && document.getElementById('cfg-pin-temp')) document.getElementById('cfg-pin-temp').value = data.pin_temp;
+
+      if (data.extra_sensors && Array.isArray(data.extra_sensors)) {
+        renderExtraSensorsList(data.extra_sensors);
+        renderDashboardExtraSensors(data.extra_sensors);
+      }
+    }
+
+    function renderDashboardSummary(pots) {
+      const container = document.getElementById('dash-pots-summary');
+      if (!container) return;
+
+      const mixContainer = document.getElementById('dash-pump-mix-summary');
+      const mixCard = document.getElementById('dash-pump-mix-card');
+      let html = '';
+      let mixHtml = '';
+      pots.forEach((p, idx) => {
+        const potIdx = idx + 1;
+        const name = p.name || `Vaso ${potIdx}`;
+        const isOpen = !!p.valve;
+        const isSpraying = p.state === 'SPRAY';
+        const isPump = (name.toLowerCase().indexOf('pompa') >= 0);
+        const cardClass = isSpraying ? 'spraying' : (p.auto ? 'paused' : 'disabled');
+        const badgeText = isOpen ? (isPump ? 'ATTIVA ⚡' : 'APERTA 💧') : (isPump ? 'SPENTA' : 'CHIUSA');
+
+        let icon = '🪴';
+        if (name.toLowerCase().indexOf('miscel') >= 0) icon = '🔄';
+        else if (name.toLowerCase().indexOf('risalit') >= 0) icon = '⬆️';
+        else if (isPump) icon = '⚡';
+
+        let timerText = '';
+        if (!p.auto) {
+          timerText = 'MANUALE (OFF)';
+        } else if (isSpraying) {
+          timerText = isPump ? `ATTIVA: ${p.remainingSec}s` : `SPRUZZO: ${p.remainingSec}s`;
+        } else {
+          const m = Math.floor(p.remainingSec / 60);
+          const s = p.remainingSec % 60;
+          timerText = `PAUSA: ${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+        }
+
+        let stateLabel = isSpraying ? (isPump ? '⚡ POMPA ATTIVA' : '💧 NEBULIZZAZIONE') : (p.auto ? '⏳ IN PAUSA' : 'COMANDO MANUALE');
+
+        const cardHtml = `
+          <div class="pot-card ${cardClass}">
+            <div class="pot-header">
+              <span class="pot-title">${icon} ${escapeHtml(name)}</span>
+              <span class="pot-valve-badge">${badgeText}</span>
+            </div>
+            <div class="pot-timer-box">
+              <div class="pot-timer-state">${stateLabel}</div>
+              <div class="pot-countdown">${timerText}</div>
+            </div>
+            <div style="font-size: 0.8rem; color: var(--text-muted); display: flex; justify-content: space-between;">
+              <span>Ciclo: <b>${escapeHtml(p.spraySec)}s / ${escapeHtml(p.pauseSec)}s</b></span>
+              <span>Auto: <b>${p.auto ? 'ON' : 'OFF'}</b></span>
+            </div>
+          </div>
+        `;
+        if (name.toLowerCase().indexOf('miscel') >= 0) {
+          mixHtml += cardHtml;
+        } else if (name.toLowerCase().indexOf('risalit') >= 0) {
+          // Gestita nella card dedicata "Automazione Pompa Risalita su Livello Acqua"
+        } else {
+          html += cardHtml;
+        }
+      });
+      container.innerHTML = html;
+      if (mixContainer && mixCard) {
+        mixContainer.innerHTML = mixHtml;
+        mixCard.style.display = mixHtml ? 'block' : 'none';
+      }
+    }
+
+    function sendCommand(cmdObj) {
+      if (ws && ws.readyState === RemoteMqttSocket.OPEN) {
+        ws.send(JSON.stringify(cmdObj));
+      } else {
+        fetch('/api/cmd', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(cmdObj)
+        })
+        .then(r => r.json())
+        .then(() => {
+          fetchStatusHttp();
+        })
+        .catch(err => {
+          console.error("Errore invio HTTP comando:", err);
+        });
+      }
+    }
+
+    let potsSignature = "";
+
+    function updateValvesUI(pots) {
+      if (!pots || !Array.isArray(pots)) return;
+
+      const newSig = pots.map((p, idx) => `${idx+1}:${p.name}:${p.pin}`).join('|');
+      const needsRebuild = (newSig !== potsSignature) || (!document.getElementById('impianto-card-1'));
+
+      if (needsRebuild) {
+        potsSignature = newSig;
+        lastPotsCount = pots.length;
+        rebuildImpiantoGrid(pots);
+        rebuildProgGrid(pots);
+        rebuildConfigValves(pots);
+      }
+
+      pots.forEach((pot, idx) => {
+        const potIdx = idx + 1;
+        const isOpen = !!pot.valve;
+
+        const impCard = document.getElementById(`impianto-card-${potIdx}`);
+        const impToggle = document.getElementById(`impianto-toggle-${potIdx}`);
+        const impStatus = document.getElementById(`impianto-status-${potIdx}`);
+        const impTitle = document.getElementById(`impianto-title-${potIdx}`);
+        const impPin = document.getElementById(`impianto-pin-${potIdx}`);
+
+        if (pot.name && impTitle) impTitle.innerText = `🪴 ${pot.name}`;
+        if (pot.pin !== undefined && impPin) impPin.innerText = `GPIO ${pot.pin}`;
+
+        if (impCard && impToggle && impStatus) {
+          impToggle.checked = isOpen;
+          if (isOpen) {
+            impCard.classList.add('active');
+            impStatus.innerText = "APERTA 💧 (In erogazione)";
+            impStatus.style.color = "var(--accent-green)";
+          } else {
+            impCard.classList.remove('active');
+            impStatus.innerText = "Valvola CHIUSA";
+            impStatus.style.color = "var(--text-muted)";
+          }
+        }
+
+        const progAuto = document.getElementById(`prog-auto-${potIdx}`);
+        const progSpray = document.getElementById(`prog-spray-${potIdx}`);
+        const progPause = document.getElementById(`prog-pause-${potIdx}`);
+        const progName = document.getElementById(`prog-name-${potIdx}`);
+        const progPin = document.getElementById(`prog-pin-${potIdx}`);
+
+        if (progPin && pot.pin !== undefined) progPin.innerText = `GPIO ${pot.pin}`;
+        if (progAuto) progAuto.checked = !!pot.auto;
+        if (progSpray && document.activeElement !== progSpray && pot.spraySec !== undefined) {
+          progSpray.value = pot.spraySec;
+        }
+        if (progPause && document.activeElement !== progPause && pot.pauseSec !== undefined) {
+          progPause.value = pot.pauseSec;
+        }
+        if (progName && document.activeElement !== progName && pot.name) {
+          progName.value = pot.name;
+        }
+      });
+    }
+
+    function rebuildImpiantoGrid(pots) {
+      const container = document.getElementById('impianto-valves-grid');
+      if (!container) return;
+      const mixContainer = document.getElementById('impianto-pump-mix-grid');
+      const mixCard = document.getElementById('impianto-pump-mix-card');
+      const drainContainer = document.getElementById('impianto-pump-drain-grid');
+      const drainCard = document.getElementById('impianto-pump-drain-card');
+      let html = '';
+      let mixHtml = '';
+      let drainHtml = '';
+      pots.forEach((p, idx) => {
+        const potIdx = idx + 1;
+        const name = p.name || `Valvola ${potIdx}`;
+        const pin = (p.pin !== undefined) ? p.pin : (idx < 4 ? [27, 14, 25, 33][idx] : 21);
+        const isOpen = !!p.valve;
+        const isPump = (name.toLowerCase().indexOf('pompa') >= 0);
+        let icon = '🚿';
+        if (name.toLowerCase().indexOf('miscel') >= 0) icon = '🔄';
+        else if (name.toLowerCase().indexOf('risalit') >= 0) icon = '⬆️';
+        else if (isPump) icon = '⚡';
+
+        let statusText = isOpen ? (isPump ? 'ATTIVA ⚡ (In funzione)' : 'APERTA 💧 (In erogazione)') : (isPump ? 'Pompa SPENTA' : 'Valvola CHIUSA');
+
+        let quickButtons = isPump ? `
+          <button class="btn btn-outline" style="flex: 1;" onclick="spraySingleNow(${potIdx}, 30)">30s</button>
+          <button class="btn btn-outline" style="flex: 1;" onclick="spraySingleNow(${potIdx}, 60)">1m</button>
+          <button class="btn btn-outline" style="flex: 1;" onclick="spraySingleNow(${potIdx}, 300)">5m</button>
+        ` : `
+          <button class="btn btn-outline" style="flex: 1;" onclick="spraySingleNow(${potIdx}, 5)">5s</button>
+          <button class="btn btn-outline" style="flex: 1;" onclick="spraySingleNow(${potIdx}, 15)">15s</button>
+          <button class="btn btn-outline" style="flex: 1;" onclick="spraySingleNow(${potIdx}, 30)">30s</button>
+        `;
+
+        const cardHtml = `
+          <div class="valve-detail-card ${isOpen ? 'active' : ''}" id="impianto-card-${potIdx}">
+            <div class="valve-flow-indicator">
+              <div class="valve-icon-big">${icon}</div>
+              <div>
+                <h3 id="impianto-title-${potIdx}">${icon} ${escapeHtml(name)}</h3>
+                <small id="impianto-status-${potIdx}" style="color: ${isOpen ? 'var(--accent-green)' : 'var(--text-muted)'};">${statusText}</small>
+              </div>
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <span>Comando Diretto:</span>
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <span class="pot-valve-badge" id="impianto-pin-${potIdx}" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24; font-size: 0.75rem; padding: 2px 8px; border-radius: 6px;">GPIO ${escapeHtml(pin)}</span>
+                <label class="switch">
+                  <input type="checkbox" id="impianto-toggle-${potIdx}" ${isOpen ? 'checked' : ''} onchange="togglePotValve(${potIdx}, this.checked)">
+                  <span class="slider"></span>
+                </label>
+              </div>
+            </div>
+            <div class="valve-action-buttons">
+              ${quickButtons}
+            </div>
+          </div>
+        `;
+        if (name.toLowerCase().indexOf('miscel') >= 0) {
+          mixHtml += cardHtml;
+        } else if (name.toLowerCase().indexOf('risalit') >= 0) {
+          drainHtml += cardHtml;
+        } else {
+          html += cardHtml;
+        }
+      });
+      container.innerHTML = html;
+      if (mixContainer && mixCard) {
+        mixContainer.innerHTML = mixHtml;
+        mixCard.style.display = mixHtml ? 'block' : 'none';
+      }
+      if (drainContainer && drainCard) {
+        drainContainer.innerHTML = drainHtml;
+        drainCard.style.display = drainHtml ? 'block' : 'none';
+      }
+    }
+
+    function rebuildProgGrid(pots) {
+      const container = document.getElementById('prog-valves-grid');
+      if (!container) return;
+      const mixContainer = document.getElementById('prog-pump-mix-grid');
+      const mixCard = document.getElementById('prog-pump-mix-card');
+      let html = '';
+      let mixHtml = '';
+      pots.forEach((p, idx) => {
+        const potIdx = idx + 1;
+        const name = p.name || `Valvola ${potIdx}`;
+        const pin = (p.pin !== undefined) ? p.pin : (idx < 4 ? [27, 14, 25, 33][idx] : 21);
+        const isPump = (name.toLowerCase().indexOf('pompa') >= 0);
+        let icon = '🪴';
+        if (name.toLowerCase().indexOf('miscel') >= 0) icon = '🔄';
+        else if (name.toLowerCase().indexOf('risalit') >= 0) icon = '⬆️';
+        else if (isPump) icon = '⚡';
+
+        let sprayLabel = isPump ? 'Durata Accensione (Secondi)' : 'Durata Spruzzo (Secondi)';
+        let pauseLabel = isPump ? 'Intervallo Pausa Ciclo (Secondi)' : 'Intervallo Pausa (Secondi)';
+
+        const cardHtml = `
+          <div class="card" style="background: rgba(15, 23, 42, 0.6);" id="prog-card-${potIdx}">
+            <div class="card-header">
+              <span class="card-title">${icon} ${escapeHtml(name)}</span>
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <span class="pot-valve-badge" id="prog-pin-${potIdx}" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24; font-size: 0.75rem; padding: 2px 8px; border-radius: 6px;">GPIO ${escapeHtml(pin)}</span>
+                <label class="switch">
+                  <input type="checkbox" id="prog-auto-${potIdx}" ${p.auto ? 'checked' : ''} onchange="togglePotAuto(${potIdx}, this.checked)">
+                  <span class="slider"></span>
+                </label>
+              </div>
+            </div>
+            <div class="form-group">
+              <label>Nome / Funzione</label>
+              <input type="text" id="prog-name-${potIdx}" class="form-input" value="${escapeHtml(name)}">
+            </div>
+            <div class="form-group">
+              <label>${sprayLabel}</label>
+              <input type="number" id="prog-spray-${potIdx}" class="form-input" min="1" max="3600" value="${p.spraySec || 15}">
+            </div>
+            <div class="form-group">
+              <label>${pauseLabel}</label>
+              <input type="number" id="prog-pause-${potIdx}" class="form-input" min="5" max="86400" value="${p.pauseSec || 180}">
+            </div>
+            <button class="btn btn-primary" style="width: 100%;" onclick="savePotFromProg(${potIdx})">💾 Salva Programmazione</button>
+          </div>
+        `;
+        if (name.toLowerCase().indexOf('miscel') >= 0) {
+          mixHtml += cardHtml;
+        } else if (name.toLowerCase().indexOf('risalit') >= 0) {
+          // Gestita nella card dedicata "Automazione Pompa Risalita su Livello Acqua"
+        } else {
+          html += cardHtml;
+        }
+      });
+      container.innerHTML = html;
+      if (mixContainer && mixCard) {
+        mixContainer.innerHTML = mixHtml;
+        mixCard.style.display = mixHtml ? 'block' : 'none';
+      }
+    }
+
+    function rebuildConfigValves(pots) {
+      const pinContainer = document.getElementById('config-valves-pin-container');
+      const listContainer = document.getElementById('config-valves-list');
+      const badge = document.getElementById('valves-count-badge');
+      if (badge) badge.innerText = `${pots.length} Valvole`;
+
+      if (pinContainer) {
+        let pinHtml = '';
+        pots.forEach((p, idx) => {
+          const potIdx = idx + 1;
+          const currentPin = (p.pin !== undefined) ? p.pin : (idx < 4 ? [27, 14, 25, 33][idx] : 21);
+          let optionsHtml = '';
+          SAFE_OUTPUT_PINS.forEach(pin => {
+            const isSel = (pin === currentPin);
+            optionsHtml += `<option value="${pin}" ${isSel ? 'selected' : ''}>GPIO ${pin}${isSel ? ' (Attuale)' : ''}</option>`;
+          });
+          pinHtml += `
+            <div class="form-group">
+              <label>Canale #${potIdx}: <b>${escapeHtml(p.name || 'Uscita ' + potIdx)}</b></label>
+              <select id="cfg-valve-pin-${potIdx}" class="form-input">
+                ${optionsHtml}
+              </select>
+            </div>
+          `;
+        });
+        pinContainer.innerHTML = pinHtml;
+      }
+
+      if (listContainer) {
+        let listHtml = '';
+        pots.forEach((p, idx) => {
+          const potIdx = idx + 1;
+          const currentPin = (p.pin !== undefined) ? p.pin : (idx < 4 ? [27, 14, 25, 33][idx] : 21);
+          const isBase = (potIdx <= 4);
+          const isPump = (p.name && p.name.toLowerCase().indexOf('pompa') >= 0);
+          let icon = '🚰';
+          if (p.name && p.name.toLowerCase().indexOf('miscel') >= 0) icon = '🔄';
+          else if (p.name && p.name.toLowerCase().indexOf('risalit') >= 0) icon = '⬆️';
+          else if (isPump) icon = '⚡';
+
+          listHtml += `
+            <div class="extra-sensor-row">
+              <div style="display: flex; align-items: center; gap: 12px;">
+                <div style="font-size: 1.5rem;">${icon}</div>
+                <div>
+                  <div style="font-weight: 700; font-size: 0.95rem;">${escapeHtml(p.name || 'Canale ' + potIdx)}</div>
+                  <div style="font-size: 0.78rem; color: var(--text-muted);">
+                    Canale #${potIdx} • <span style="background: rgba(245, 158, 11, 0.2); color: #fbbf24; padding: 2px 6px; border-radius: 6px; font-weight: 700;">GPIO ${escapeHtml(currentPin)}</span> • ${p.auto ? 'Ciclo Automatico (' + escapeHtml(p.spraySec) + 's/' + escapeHtml(p.pauseSec) + 's)' : 'Manuale ON/OFF'}
+                  </div>
+                </div>
+              </div>
+              <div>
+                ${!isBase ? `<button class="btn btn-danger" style="padding: 6px 12px; font-size: 0.75rem;" onclick="deleteExtraValve(${potIdx})">🗑️ Rimuovi</button>` : `<span style="font-size: 0.75rem; color: var(--text-muted); font-style: italic;">Valvola Base #${potIdx}</span>`}
+              </div>
+            </div>
+          `;
+        });
+        listContainer.innerHTML = listHtml;
+      }
+    }
+
+    function saveValvePinConfig() {
+      if (!currentPots || currentPots.length === 0) return;
+      const pins = [];
+      const seenPins = new Set();
+      let hasDuplicate = false;
+
+      for (let i = 0; i < currentPots.length; i++) {
+        const potIdx = i + 1;
+        const sel = document.getElementById(`cfg-valve-pin-${potIdx}`);
+        const pinVal = sel ? parseInt(sel.value, 10) : currentPots[i].pin;
+        if (seenPins.has(pinVal)) {
+          hasDuplicate = true;
+        }
+        seenPins.add(pinVal);
+        pins.push({ pot: potIdx, pin: pinVal });
+      }
+
+      if (hasDuplicate) {
+        if (!confirm("Attenzione: due o più valvole hanno lo stesso pin GPIO assegnato! Vuoi comunque procedere?")) {
+          return;
+        }
+      }
+
+      const relayLogic = document.getElementById('cfg-relay-logic').value;
+      const relayActiveLow = (relayLogic === 'low');
+
+      sendCommand({
+        action: "save_valve_pins",
+        pins: pins,
+        relay_active_low: relayActiveLow
+      });
+
+      if (confirm("Mappatura pin valvole salvata!\n\nVuoi riavviare subito l'ESP32 per riconfigurare le uscite hardware?")) {
+        sendCommand({ action: "reboot_esp32" });
+      }
+    }
+
+    function addNewExtraValve() {
+      if (currentPots && currentPots.length >= 8) {
+        alert("Raggiunto il limite massimo di 8 valvole/relè!");
+        return;
+      }
+      const name = document.getElementById('new-valve-name').value.trim();
+      const pin = parseInt(document.getElementById('new-valve-pin').value, 10);
+      const isAuto = document.getElementById('new-valve-auto').value === 'true';
+      const spray = parseInt(document.getElementById('new-valve-spray').value, 10) || 15;
+      const pause = parseInt(document.getElementById('new-valve-pause').value, 10) || 180;
+
+      if (!name) {
+        alert("Inserisci un nome o funzione per la nuova valvola/relè!");
+        return;
+      }
+
+      sendCommand({
+        action: "add_extra_valve",
+        name: name,
+        pin: pin,
+        auto: isAuto,
+        spraySec: spray,
+        pauseSec: pause
+      });
+
+      document.getElementById('new-valve-name').value = '';
+      alert(`Valvola "${name}" aggiunta!`);
+    }
+
+    function deleteExtraValve(potIdx) {
+      if (confirm(`Vuoi rimuovere la valvola #${potIdx}?`)) {
+        sendCommand({ action: "delete_extra_valve", pot: potIdx });
+      }
+    }
+
+    function togglePotValve(potIndex, state) {
+      sendCommand({ action: "set_pot_valve", pot: potIndex, state: state ? 1 : 0 });
+    }
+
+    function togglePotAuto(potIndex, enabled) {
+      sendCommand({ action: "set_pot_auto", pot: potIndex, enabled: enabled });
+    }
+
+    function spraySingleNow(potIndex, seconds) {
+      sendCommand({ action: "spray_single_now", pot: potIndex, durationSec: seconds });
+    }
+
+    function sprayAllNow(seconds) {
+      sendCommand({ action: "spray_all_now", durationSec: seconds || 10 });
+    }
+
+    function stopAllValves() {
+      const count = currentPots.length || 4;
+      for (let i = 1; i <= count; i++) sendCommand({ action: "set_pot_valve", pot: i, state: 0 });
+    }
+
+    function savePotFromProg(potIndex) {
+      const spray = parseInt(document.getElementById(`prog-spray-${potIndex}`).value, 10);
+      const pause = parseInt(document.getElementById(`prog-pause-${potIndex}`).value, 10);
+      const name = document.getElementById(`prog-name-${potIndex}`).value;
+      sendCommand({ action: "set_pot_config", pot: potIndex, spraySec: spray, pauseSec: pause, name: name });
+      alert(`Configurazione Vaso ${potIndex} salvata!`);
+    }
+
+    function toggleSyncValves(enabled) {
+      const sp = parseInt(document.getElementById('sync-spray-val').value, 10) || 15;
+      const pa = parseInt(document.getElementById('sync-pause-val').value, 10) || 180;
+      sendCommand({ action: "set_valves_sync", enabled: enabled, spraySec: sp, pauseSec: pa });
+      const panel = document.getElementById('sync-controls-panel');
+      if (panel) panel.style.display = enabled ? 'block' : 'none';
+    }
+
+    function applySyncValvesTiming() {
+      const sp = parseInt(document.getElementById('sync-spray-val').value, 10) || 15;
+      const pa = parseInt(document.getElementById('sync-pause-val').value, 10) || 180;
+      sendCommand({ action: "set_valves_sync", enabled: true, spraySec: sp, pauseSec: pa });
+      alert(`Tutte le valvole sono state sincronizzate!\nSpruzzo: ${sp}s | Pausa: ${pa}s\nI cicli ripartono in sincrono.`);
+    }
+
+    function applyGlobalTimingModal() {
+      const spray = prompt("Durata SPRUZZO per TUTTI i vasi (in secondi):", "15");
+      if (spray === null) return;
+      const pause = prompt("Durata PAUSA per TUTTI i vasi (in secondi, es. 180 = 3 min):", "180");
+      if (pause === null) return;
+      const spVal = parseInt(spray, 10);
+      const paVal = parseInt(pause, 10);
+      const count = currentPots.length || 4;
+      for (let i = 1; i <= count; i++) sendCommand({ action: "set_pot_timing", pot: i, spraySec: spVal, pauseSec: paVal });
+      alert(`Tempi applicati a tutti i ${count} vasi!\nSpruzzo: ${spVal}s | Pausa: ${paVal}s`);
+    }
+
+    const phVoltageDirty = { v7: false, v4: false, v10: false };
+
+    function markPHVoltageDirty(key) {
+      phVoltageDirty[key] = true;
+      const status = document.getElementById('calib-ph-status-' + key);
+      if (status) status.innerText = '';
+    }
+
+    function parsePHVoltage(raw) {
+      if (raw === null || raw === undefined) return NaN;
+      let s = String(raw).trim().replace(',', '.').replace(/\s+/g, '');
+      let v = parseFloat(s);
+      if (isNaN(v)) return NaN;
+      if (v > 20) v = v / 1000; // valore espresso in millivolt
+      return v;
+    }
+
+    function phPointKey(pointVal) {
+      if (Math.abs(pointVal - 4.00) < 0.3) return 'v4';
+      if (Math.abs(pointVal - 10.01) < 0.3) return 'v10';
+      return 'v7';
+    }
+
+    function calibratePHPoint(pointVal) {
+      const key = phPointKey(pointVal);
+      phVoltageDirty[key] = false;
+      const status = document.getElementById('calib-ph-status-' + key);
+      if (status) { status.style.color = 'var(--accent-blue)'; status.innerText = 'Acquisizione live inviata...'; }
+      sendCommand({ action: "calibrate_ph_point", point: pointVal });
+      alert(`Acquisizione punto pH ${pointVal} inviata all'ESP32!`);
+    }
+
+    function savePHPointVoltage(pointVal) {
+      const key = phPointKey(pointVal);
+      const input = document.getElementById('calib-ph-' + key);
+      const status = document.getElementById('calib-ph-status-' + key);
+      const savedEl = document.getElementById('val-saved-' + key);
+      const v = parsePHVoltage(input ? input.value : '');
+
+      if (isNaN(v) || v <= 0.05 || v > 3.3) {
+        if (status) {
+          status.style.color = '#f87171';
+          status.innerText = 'Valore non valido: usa 0.05–3.3 V oppure 50–3300 mV.';
+        }
+        alert("Inserisci una tensione valida compresa tra 0.05 V e 3.3 V (oppure 50–3300 mV)!");
+        return;
+      }
+
+      phVoltageDirty[key] = false;
+      if (input) input.value = v.toFixed(3);
+      if (savedEl) savedEl.innerText = v.toFixed(3) + ' V';
+      if (status) {
+        status.style.color = 'var(--accent-green)';
+        status.innerText = `✓ Inviato: ${v.toFixed(3)} V (${Math.round(v * 1000)} mV)`;
+      }
+      sendCommand({ action: "calibrate_ph_point", point: pointVal, voltage: v });
+    }
+
+    function setEcStandard(val) {
+      document.getElementById('calib-ec-standard').value = val;
+    }
+
+    function calibrateEC() {
+      const stdUS = parseFloat(document.getElementById('calib-ec-standard').value);
+      if (isNaN(stdUS) || stdUS <= 0 || stdUS > 100000) {
+        alert("Inserisci un valore di calibrazione EC valido in µS/cm (es. 1413)!");
+        return;
+      }
+      const stdMS = stdUS / 1000;
+      sendCommand({ action: "calibrate_ec", standardValue: stdMS });
+      alert(`Calibrazione EC con standard ${stdUS} µS/cm (${stdMS.toFixed(3)} mS/cm) inviata all'ESP32!`);
+    }
+
+    function setTempTarget(val) {
+      document.getElementById('calib-temp-target').value = val.toFixed(1);
+    }
+
+    function calibrateTemp() {
+      const target = parseFloat(document.getElementById('calib-temp-target').value);
+      if (isNaN(target) || target < 0 || target > 60) {
+        alert("Inserisci un valore di temperatura valido (0 - 60 °C)!");
+        return;
+      }
+      sendCommand({ action: "calibrate_temp", target: target });
+      alert(`Calibrazione temperatura con target ${target.toFixed(1)} °C inviata all'ESP32!`);
+    }
+
+    function resetTempCalib() {
+      if (confirm("Vuoi ripristinare l'offset di temperatura a 0.0 °C?")) {
+        sendCommand({ action: "reset_temp_calib" });
+        alert("Offset temperatura ripristinato a 0.0 °C!");
+      }
+    }
+
+    function captureWaterLevelPoint(which) {
+      const raw = Math.round(currentWaterRaw);
+      const inputId = which === 'min' ? 'calib-wl-min' : 'calib-wl-max';
+      const input = document.getElementById(inputId);
+      if (input) input.value = raw;
+      calibrateWaterLevel();
+    }
+
+    function calibrateWaterLevel() {
+      const minEl = document.getElementById('calib-wl-min');
+      const maxEl = document.getElementById('calib-wl-max');
+      const minVal = parseFloat(minEl ? minEl.value : 0);
+      const maxVal = parseFloat(maxEl ? maxEl.value : 3200);
+
+      if (isNaN(minVal) || isNaN(maxVal)) {
+        alert("Inserisci valori ADC numerici validi per la calibrazione!");
+        return;
+      }
+      if (minVal < 0 || maxVal > 4095) {
+        alert("I valori ADC devono essere compresi tra 0 e 4095!");
+        return;
+      }
+      if (minVal >= maxVal) {
+        alert("Il valore ADC del serbatoio vuoto deve essere inferiore a quello del serbatoio pieno!");
+        return;
+      }
+
+      sendCommand({ action: "calibrate_water_level", min: minVal, max: maxVal });
+      wlCalibInitialized = true;
+      alert(`Calibrazione livello acqua salvata! ADC vuoto: ${minVal} | ADC pieno: ${maxVal}`);
+    }
+
+    function resetWaterLevelCalib() {
+      if (confirm("Vuoi ripristinare la calibrazione di fabbrica del livello acqua (0 - 3200 ADC)?")) {
+        sendCommand({ action: "calibrate_water_level", min: 0, max: 3200 });
+        const minInput = document.getElementById('calib-wl-min');
+        const maxInput = document.getElementById('calib-wl-max');
+        if (minInput) minInput.value = 0;
+        if (maxInput) maxInput.value = 3200;
+        alert("Calibrazione livello acqua ripristinata ai valori di fabbrica (0 - 3200 ADC).");
+      }
+    }
+
+    function saveWaterPumpAuto() {
+      const enabledEl = document.getElementById('wl-pump-enabled');
+      const thresholdEl = document.getElementById('wl-pump-threshold');
+      const runEl = document.getElementById('wl-pump-run');
+      const cooldownEl = document.getElementById('wl-pump-cooldown');
+      const modeEl = document.getElementById('wl-pump-mode');
+
+      const enabled = !!(enabledEl && enabledEl.checked);
+      const threshold = parseFloat(thresholdEl ? thresholdEl.value : 50);
+      const runSec = parseInt(runEl ? runEl.value : 30, 10);
+      const cooldownSec = parseInt(cooldownEl ? cooldownEl.value : 60, 10);
+      const mode = (modeEl && modeEl.value === 'above') ? 'above' : 'below';
+
+      if (isNaN(threshold) || threshold < 0 || threshold > 100) {
+        alert("La soglia di livello deve essere compresa tra 0 e 100 %!");
+        return;
+      }
+      if (isNaN(runSec) || runSec < 1 || runSec > 3600) {
+        alert("Il tempo di accensione pompa deve essere compreso tra 1 e 3600 secondi!");
+        return;
+      }
+      if (isNaN(cooldownSec) || cooldownSec < 0 || cooldownSec > 86400) {
+        alert("La pausa minima deve essere compresa tra 0 e 86400 secondi!");
+        return;
+      }
+
+      sendCommand({
+        action: "set_water_pump_auto",
+        enabled: enabled,
+        threshold: threshold,
+        runSec: runSec,
+        cooldownSec: cooldownSec,
+        mode: mode
+      });
+
+      alert(`Automazione pompa risalita ${enabled ? 'ATTIVATA' : 'DISATTIVATA'}!\n` +
+            `Soglia: ${threshold} %\n` +
+            `Tempo accensione: ${runSec} s\n` +
+            `Pausa minima: ${cooldownSec} s\n` +
+            `Modalità: ${mode === 'above' ? 'sopra soglia' : 'sotto soglia'}`);
+    }
+
+    function resetCalibration() {
+      if (confirm("Vuoi ripristinare i valori di fabbrica delle sonde?")) {
+        sendCommand({ action: "reset_calibration" });
+        alert("Parametri di calibrazione ripristinati!");
+      }
+    }
+
+    function saveDayNightConfig(showAlert) {
+      var en = document.getElementById('dn-enabled-switch').checked;
+      var dHr = parseInt(document.getElementById('dn-day-hr').value, 10) || 7;
+      var nHr = parseInt(document.getElementById('dn-night-hr').value, 10) || 21;
+      var dSp = parseInt(document.getElementById('dn-day-sp').value, 10) || 4;
+      var dPa = parseInt(document.getElementById('dn-day-pa').value, 10) || 300;
+      var nSp = parseInt(document.getElementById('dn-night-sp').value, 10) || 4;
+      var nPa = parseInt(document.getElementById('dn-night-pa').value, 10) || 600;
+      sendCommand({
+        action: 'save_day_night',
+        enabled: en,
+        dayHour: dHr,
+        nightHour: nHr,
+        daySpray: dSp,
+        dayPause: dPa,
+        nightSpray: nSp,
+        nightPause: nPa
+      });
+      if (showAlert) alert('Programmazione Giorno/Notte salvata!');
+    }
+    function saveThresholds() {
+      const tMax = parseFloat(document.getElementById('cfg-temp-max').value);
+      const pMin = parseFloat(document.getElementById('cfg-ph-min').value);
+      const pMax = parseFloat(document.getElementById('cfg-ph-max').value);
+      const eMinUS = parseFloat(document.getElementById('cfg-ec-min').value);
+      const eMaxUS = parseFloat(document.getElementById('cfg-ec-max').value);
+      const thStatus = document.getElementById('cfg-thresholds-status');
+      const fail = (msg) => {
+        if (thStatus) { thStatus.style.color = '#f87171'; thStatus.innerText = '✗ ' + msg; }
+        alert(msg);
+      };
+      if (![tMax, pMin, pMax, eMinUS, eMaxUS].every(isFinite)) {
+        fail("Inserisci valori numerici validi per tutte le soglie allarme.");
+        return;
+      }
+      if (tMax < 0 || tMax > 60) { fail("La temperatura massima deve essere tra 0 e 60 °C."); return; }
+      if (pMin < 0 || pMax > 14 || pMin >= pMax) {
+        fail("Range pH non valido: il minimo deve essere minore del massimo (entro 0–14).");
+        return;
+      }
+      if (eMinUS < 0 || eMaxUS <= eMinUS) {
+        fail("Range EC non valido: il minimo deve essere minore del massimo.");
+        return;
+      }
+      const eMin = eMinUS / 1000;
+      const eMax = eMaxUS / 1000;
+      pendingThresholds = { tempMax: tMax, phMin: pMin, phMax: pMax, ecMin: eMin, ecMax: eMax };
+      sendCommand({ action: "save_thresholds", tempMax: tMax, phMin: pMin, phMax: pMax, ecMin: eMin, ecMax: eMax });
+      if (thStatus) {
+        thStatus.style.color = 'var(--text-muted)';
+        thStatus.innerText = 'Soglie inviate: in attesa di conferma dalla telemetria del firmware…';
+      }
+    }
+
+
+    function saveGithubToken() {
+      const input = document.getElementById('gh-token-input');
+      const token = input.value.trim();
+      if (token && token.length < 20) {
+        alert("Token troppo corto: incolla il token fine-grained completo (inizia con github_pat_).");
+        return;
+      }
+      sendCommand({ action: "save_github_token", token: token });
+      input.value = '';  // non lasciare il token visibile nel campo
+      document.getElementById('upd-status').innerText = token
+        ? 'Token inviato all\'ESP32, in attesa di conferma...'
+        : 'Rimozione token inviata all\'ESP32...';
+    }
+
+    function saveMqttConfig() {
+      const host = document.getElementById('mqtt-host').value.trim();
+      const user = document.getElementById('mqtt-user').value.trim();
+      const passEl = document.getElementById('mqtt-pass');
+      const enabled = document.getElementById('mqtt-enabled').checked;
+      if (enabled && (!host || !user)) {
+        alert("Per abilitare l'accesso remoto servono host e utente EMQX.");
+        return;
+      }
+      sendCommand({ action: "save_mqtt_config", host: host, user: user, pass: passEl.value, enabled: enabled });
+      passEl.value = '';  // non lasciare la password nel campo
+      document.getElementById('mqtt-status').innerText = 'Configurazione inviata all\'ESP32...';
+    }
+
+    function clearMqttConfig() {
+      if (confirm("Rimuovere utente e password EMQX dall'ESP32 e disabilitare l'accesso remoto?")) {
+        sendCommand({ action: "save_mqtt_config", clear: true });
+        document.getElementById('mqtt-pass').value = '';
+        document.getElementById('mqtt-user').value = '';
+        document.getElementById('mqtt-enabled').checked = false;
+      }
+    }
+
+    function checkFirmwareUpdate() {
+      document.getElementById('upd-status').innerText = 'Controllo aggiornamenti su GitHub in corso (può richiedere qualche secondo)...';
+      sendCommand({ action: "check_update" });
+    }
+
+    function doFirmwareUpdate() {
+      if (confirm("Aggiornare il firmware dalla release GitHub?\n\nTutte le uscite (valvole e pompe) verranno spente, l'ESP32 scaricherà il nuovo firmware e si riavvierà da solo.\nNon togliere l'alimentazione durante l'aggiornamento.")) {
+        document.getElementById('upd-status').innerText = 'Download e installazione in corso: la dashboard si fermerà qualche minuto, poi l\'ESP32 si riavvia...';
+        sendCommand({ action: "do_update" });
+      }
+    }
+
+    function rebootESP32() {
+      if (confirm("Confermi il riavvio dell'ESP32?")) {
+        sendCommand({ action: "reboot_esp32" });
+        alert("Comando di riavvio inviato!");
+      }
+    }
+
+    function exportConfigJson() {
+      const configData = {
+        timestamp: new Date().toISOString(),
+        pots: currentPots.map((p, idx) => ({
+          pot: idx + 1,
+          name: document.getElementById(`prog-name-${idx+1}`) ? document.getElementById(`prog-name-${idx+1}`).value : p.name,
+          pin: p.pin,
+          auto: p.auto,
+          spraySec: document.getElementById(`prog-spray-${idx+1}`) ? parseInt(document.getElementById(`prog-spray-${idx+1}`).value) : p.spraySec,
+          pauseSec: document.getElementById(`prog-pause-${idx+1}`) ? parseInt(document.getElementById(`prog-pause-${idx+1}`).value) : p.pauseSec
+        }))
+      };
+      const blob = new Blob([JSON.stringify(configData, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "aeroponica_config.json";
+      a.click();
+    }
+
+    function togglePassVisibility() {
+      const pInput = document.getElementById('cfg-wifi-pass');
+      pInput.type = (pInput.type === 'password') ? 'text' : 'password';
+    }
+
+    function onSensorTypeChanged(typeVal) {
+      const uInput = document.getElementById('new-sensor-unit');
+      if (typeVal === 'analog_pct') uInput.value = '%';
+      else if (typeVal === 'temp_ds') uInput.value = '°C';
+      else if (typeVal === 'digital') uInput.value = 'Stato';
+      else if (typeVal === 'analog_volt') uInput.value = 'V';
+    }
+
+    function saveWifiCredentials(rebootNow) {
+      const ssid = document.getElementById('cfg-wifi-ssid').value.trim();
+      const pass = document.getElementById('cfg-wifi-pass').value;
+      if (!ssid) {
+        alert("Inserisci un SSID valido per la rete Wi-Fi!");
+        return;
+      }
+      sendCommand({ action: "save_wifi_config", ssid: ssid, pass: pass });
+      if (rebootNow) {
+        alert(`Credenziali Wi-Fi per "${ssid}" inviate all'ESP32!\nRiavvio in corso...`);
+        sendCommand({ action: "reboot_esp32" });
+      } else {
+        alert(`Credenziali Wi-Fi per "${ssid}" salvate in memoria permanente!\nDiventeranno attive al prossimo riavvio.`);
+      }
+    }
+
+    function savePinConfig() {
+      const phPin = parseInt(document.getElementById('cfg-pin-ph').value, 10);
+      const ecPin = parseInt(document.getElementById('cfg-pin-ec').value, 10);
+      const tmpPin = parseInt(document.getElementById('cfg-pin-temp').value, 10);
+
+      if (phPin === ecPin) {
+        alert("Errore: la sonda pH e la sonda EC non possono essere collegate allo stesso pin GPIO!");
+        return;
+      }
+
+      sendCommand({ action: "save_pin_config", pin_ph: phPin, pin_ec: ecPin, pin_temp: tmpPin });
+      if (confirm("Mappatura pin salvata in memoria NVS!\n\nVuoi riavviare subito l'ESP32 per riconfigurare i pin hardware?")) {
+        sendCommand({ action: "reboot_esp32" });
+      }
+    }
+
+    function addNewExtraSensor() {
+      const name = document.getElementById('new-sensor-name').value.trim();
+      const type = document.getElementById('new-sensor-type').value;
+      const pin = parseInt(document.getElementById('new-sensor-pin').value, 10);
+      const unit = document.getElementById('new-sensor-unit').value.trim() || '';
+
+      if (!name) {
+        alert("Inserisci un nome o etichetta per la nuova sonda ausiliaria!");
+        return;
+      }
+
+      sendCommand({ action: "add_extra_sensor", name: name, type: type, pin: pin, unit: unit });
+      document.getElementById('new-sensor-name').value = '';
+    }
+
+    function deleteExtraSensor(sensorId) {
+      if (confirm("Vuoi rimuovere questa sonda ausiliaria?")) {
+        sendCommand({ action: "delete_extra_sensor", id: sensorId });
+      }
+    }
+
+    function renderExtraSensorsList(sensors) {
+      const container = document.getElementById('extra-sensors-list');
+      const badge = document.getElementById('extra-sensor-count-badge');
+      if (badge) badge.innerText = `${sensors.length} Attive`;
+      if (!container) return;
+
+      if (!sensors || sensors.length === 0) {
+        container.innerHTML = `
+          <div style="color: var(--text-muted); font-size: 0.85rem; font-style: italic; padding: 12px; background: rgba(255,255,255,0.02); border-radius: 8px;">
+            Nessuna sonda ausiliaria aggiunta al momento. Compila il modulo sotto per aggiungerne una.
+          </div>
+        `;
+        return;
+      }
+
+      let html = '';
+      sensors.forEach(s => {
+        let typeIcon = '💧';
+        let typeName = 'Livello Acqua';
+        if (s.type === 'temp_ds') { typeIcon = '🌡️'; typeName = 'Temperatura'; }
+        else if (s.type === 'digital') { typeIcon = '⚠️'; typeName = 'Galleggiante / Switch'; }
+        else if (s.type === 'analog_volt') { typeIcon = '⚡'; typeName = 'Tensione / Pressione'; }
+
+        let valDisplay = s.val !== undefined ? Number(s.val).toFixed(1) + ' ' + escapeHtml(s.unit || '') : '--';
+        if (s.type === 'digital') {
+          valDisplay = (s.val === 1) ? '<span style="color:#ef4444; font-weight:700;">ALLARME (Attivo)</span>' : '<span style="color:#10b981; font-weight:700;">OK (Normale)</span>';
+        }
+
+        html += `
+          <div class="extra-sensor-row">
+            <div style="display: flex; align-items: center; gap: 12px;">
+              <div style="font-size: 1.5rem;">${typeIcon}</div>
+              <div>
+                <div style="font-weight: 700; font-size: 0.95rem;">${escapeHtml(s.name)}</div>
+                <div style="font-size: 0.78rem; color: var(--text-muted);">
+                  ${typeName} • <span style="background: rgba(139, 92, 246, 0.2); color: #c4b5fd; padding: 2px 6px; border-radius: 6px; font-weight: 700;">GPIO ${escapeHtml(s.pin)}</span>
+                </div>
+              </div>
+            </div>
+            <div style="display: flex; align-items: center; gap: 16px;">
+              <div style="text-align: right;">
+                <div style="font-size: 0.75rem; color: var(--text-muted);">Lettura Live</div>
+                <div style="font-family: monospace; font-size: 1.1rem; font-weight: 700; color: var(--accent-cyan);">${valDisplay}</div>
+              </div>
+              <button class="btn btn-danger" style="padding: 6px 12px; font-size: 0.75rem;" onclick="deleteExtraSensor(${s.id})" title="Rimuovi sonda">🗑️ Rimuovi</button>
+            </div>
+          </div>
+        `;
+      });
+      container.innerHTML = html;
+    }
+
+    function renderDashboardExtraSensors(sensors) {
+      const card = document.getElementById('dash-extra-sensors-card');
+      const grid = document.getElementById('dash-extra-sensors-grid');
+      if (!card || !grid) return;
+
+      if (!sensors || sensors.length === 0) {
+        card.style.display = 'none';
+        return;
+      }
+
+      card.style.display = 'block';
+      let html = '';
+      sensors.forEach(s => {
+        let typeIcon = '💧';
+        if (s.type === 'temp_ds') typeIcon = '🌡️';
+        else if (s.type === 'digital') typeIcon = '⚠️';
+        else if (s.type === 'analog_volt') typeIcon = '⚡';
+
+        let valDisplay = s.val !== undefined ? Number(s.val).toFixed(1) + ' ' + escapeHtml(s.unit || '') : '--';
+        if (s.type === 'digital') {
+          valDisplay = (s.val === 1) ? 'ALLARME' : 'NORMALE';
+        }
+
+        html += `
+          <div class="pot-card paused" style="border-left: 3px solid #8b5cf6;">
+            <div class="pot-header">
+              <span class="pot-title">${typeIcon} ${escapeHtml(s.name)}</span>
+              <span class="pot-valve-badge" style="background: rgba(139, 92, 246, 0.2); color: #c4b5fd;">GPIO ${escapeHtml(s.pin)}</span>
+            </div>
+            <div class="pot-timer-box" style="margin: 12px 0;">
+              <div class="pot-timer-state">VALORE ISTANTANEO</div>
+              <div class="pot-countdown" style="font-size: 1.4rem; color: #c4b5fd;">${valDisplay}</div>
+            </div>
+            <div style="font-size: 0.78rem; color: var(--text-muted); display: flex; justify-content: space-between;">
+              <span>Tipo: <b>${escapeHtml(s.type)}</b></span>
+              <span>Unità: <b>${escapeHtml(s.unit || '-')}</b></span>
+            </div>
+          </div>
+        `;
+      });
+      grid.innerHTML = html;
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      // Placeholder neutri finche' non arriva la telemetria vera: niente
+      // vasi/pin fittizi che potrebbero essere scambiati per lo stato reale.
+      const waitingHtml = '<div style="color: var(--text-muted); font-style: italic; padding: 12px;">In attesa di telemetria dall\'ESP32…</div>';
+      ['dash-pots-summary', 'impianto-valves-grid', 'prog-valves-grid'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = waitingHtml;
+      });
+      // Prima la connessione (dati/comandi), poi i grafici: un problema
+      // con Chart.js/offline non deve mai bloccare la dashboard.
+      connectWebSocket();
+      try { initChart(); } catch (e) { console.warn('Grafici non inizializzati:', e); }
+    });
+  </script>
 </body>
 </html>
