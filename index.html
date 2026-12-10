@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login EMQX + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: 2b6b367dd82f41714d3417cd7ccc09fbe04793c2aa8107bbc53a041150303f75
+     sha256 sorgente locale: f622ee47b3e7bd50ea718e22ebb60e064a8d0359d072d1ce09ab08427a13b619
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -683,6 +683,30 @@
       width: 100%;
     }
 
+    .history-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    .history-controls .btn { font-size: 0.82rem; padding: 7px 12px; }
+
+    .hist-range-btn.active {
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: white;
+      border-color: transparent;
+    }
+
+    .history-status {
+      color: var(--text-muted);
+      font-size: 0.85rem;
+      line-height: 1.5;
+      margin-bottom: 12px;
+      min-height: 1.2em;
+    }
+
     footer {
       display: flex;
       justify-content: space-between;
@@ -1135,35 +1159,61 @@
     <div id="tab-grafici" class="tab-pane">
       <div class="chart-container">
         <div class="card-header">
-          <span class="card-title">📈 Andamento Storico Sensori in Tempo Reale</span>
-          <button class="btn btn-outline" style="font-size: 0.78rem;" onclick="clearChart()">Pulisci Tracciato</button>
+          <span class="card-title">📈 Storico Sensori</span>
         </div>
+        <div class="history-controls">
+          <button class="btn btn-outline hist-range-btn" id="hist-btn-1" onclick="setHistoryRange(1)">1h</button>
+          <button class="btn btn-outline hist-range-btn" id="hist-btn-6" onclick="setHistoryRange(6)">6h</button>
+          <button class="btn btn-outline hist-range-btn active" id="hist-btn-24" onclick="setHistoryRange(24)">24h</button>
+          <button class="btn btn-outline hist-range-btn" id="hist-btn-168" onclick="setHistoryRange(168)">7 giorni</button>
+          <button class="btn btn-outline" id="history-refresh-btn" onclick="loadHistory()">🔄 Aggiorna</button>
+          <button class="btn btn-outline" id="history-csv-btn" onclick="exportHistoryCsv()" disabled>⬇️ Esporta CSV</button>
+        </div>
+        <div class="history-status" id="history-status">Apri questa scheda per caricare lo storico dall'ESP32.</div>
         <div class="chart-wrapper"><canvas id="sensorChartFull"></canvas>
           <div id="chart-offline-msg" style="display:none; padding: 24px; text-align: center; color: var(--text-muted);">
-            📈 Grafici non disponibili offline (libreria Chart.js non raggiungibile).<br>
-            Dati in tempo reale, statistiche e comandi restano pienamente attivi.
+            📈 Grafico non disponibile offline (libreria Chart.js non raggiungibile).<br>
+            Resoconto testuale, esportazione CSV, dati in tempo reale e comandi restano attivi.
           </div>
         </div>
       </div>
 
       <div class="dashboard-grid">
         <div class="card">
-          <div class="card-title">🌡️ Statistiche Temp (°C)</div>
+          <div class="card-title">🌡️ Resoconto Temp (°C)</div>
+          <div class="stat-row"><span>Ultimo:</span><b id="stat-temp-cur" style="color: var(--accent-cyan);">--</b></div>
           <div class="stat-row"><span>Minima:</span><b id="stat-temp-min">--</b></div>
-          <div class="stat-row"><span>Attuale:</span><b id="stat-temp-cur" style="color: var(--accent-cyan);">--</b></div>
           <div class="stat-row"><span>Massima:</span><b id="stat-temp-max">--</b></div>
+          <div class="stat-row"><span>Media:</span><b id="stat-temp-avg">--</b></div>
+          <div class="stat-row"><span>Variazione nel periodo:</span><b id="stat-temp-delta">--</b></div>
+          <div class="stat-row" id="stat-temp-fault-row" style="display:none;"><span>Tempo sonda guasta:</span><b id="stat-temp-fault">--</b></div>
         </div>
         <div class="card">
-          <div class="card-title">🧪 Statistiche pH</div>
+          <div class="card-title">🧪 Resoconto pH</div>
+          <div class="stat-row"><span>Ultimo:</span><b id="stat-ph-cur" style="color: var(--accent-green);">--</b></div>
           <div class="stat-row"><span>Minimo:</span><b id="stat-ph-min">--</b></div>
-          <div class="stat-row"><span>Attuale:</span><b id="stat-ph-cur" style="color: var(--accent-green);">--</b></div>
           <div class="stat-row"><span>Massimo:</span><b id="stat-ph-max">--</b></div>
+          <div class="stat-row"><span>Media:</span><b id="stat-ph-avg">--</b></div>
+          <div class="stat-row"><span>Variazione nel periodo:</span><b id="stat-ph-delta">--</b></div>
+          <div class="stat-row" id="stat-ph-fault-row" style="display:none;"><span>Tempo sonda guasta:</span><b id="stat-ph-fault">--</b></div>
         </div>
         <div class="card">
-          <div class="card-title">⚡ Statistiche EC (µS/cm)</div>
+          <div class="card-title">⚡ Resoconto EC (µS/cm)</div>
+          <div class="stat-row"><span>Ultimo:</span><b id="stat-ec-cur" style="color: var(--accent-amber);">--</b></div>
           <div class="stat-row"><span>Minima:</span><b id="stat-ec-min">--</b></div>
-          <div class="stat-row"><span>Attuale:</span><b id="stat-ec-cur" style="color: var(--accent-amber);">--</b></div>
           <div class="stat-row"><span>Massima:</span><b id="stat-ec-max">--</b></div>
+          <div class="stat-row"><span>Media:</span><b id="stat-ec-avg">--</b></div>
+          <div class="stat-row"><span>Variazione nel periodo:</span><b id="stat-ec-delta">--</b></div>
+          <div class="stat-row" id="stat-ec-fault-row" style="display:none;"><span>Tempo sonda guasta:</span><b id="stat-ec-fault">--</b></div>
+        </div>
+        <div class="card">
+          <div class="card-title">💧 Resoconto Livello secondario (%)</div>
+          <div class="stat-row"><span>Ultimo:</span><b id="stat-level-cur" style="color: #a78bfa;">--</b></div>
+          <div class="stat-row"><span>Minimo:</span><b id="stat-level-min">--</b></div>
+          <div class="stat-row"><span>Massimo:</span><b id="stat-level-max">--</b></div>
+          <div class="stat-row"><span>Media:</span><b id="stat-level-avg">--</b></div>
+          <div class="stat-row"><span>Variazione nel periodo:</span><b id="stat-level-delta">--</b></div>
+          <div class="stat-row" id="stat-level-fault-row" style="display:none;"><span>Tempo sonda guasta:</span><b id="stat-level-fault">--</b></div>
         </div>
       </div>
     </div>
@@ -1784,6 +1834,7 @@
     var TOPIC_STATE = 'aereoponica/state';
     var TOPIC_STATUS = 'aereoponica/status';
     var TOPIC_CMD = 'aereoponica/cmd';
+    var TOPIC_HISTORY = 'aereoponica/history';
     var MAX_CMD_BYTES = 511; // limite coda comandi MQTT del firmware
     // Difesa in profondita': anche se una sezione solo-locale fosse
     // visibile, queste azioni non partono mai da remoto. Il firmware
@@ -1812,7 +1863,10 @@
       authFailed: false,     // true dopo credenziali rifiutate
       espOnline: null,       // da aereoponica/status (null = ignoto)
       lastStateAt: 0,        // ultimo state ricevuto (ms)
-      connectedAt: 0         // ultima connessione MQTT riuscita (ms)
+      connectedAt: 0,        // ultima connessione MQTT riuscita (ms)
+      historyPending: {},    // req -> richiesta storico in attesa di chunk
+      historySeq: 0,         // contatore per req id univoci
+      historyTimeoutMs: 20000 // attesa max chunk storico (test: riducibile)
     };
 
     function el(id) { return document.getElementById(id); }
@@ -1891,7 +1945,18 @@
              msg.indexOf('connack') >= 0;
     }
 
+    function failPendingHistory(message) {
+      var pending = transport.historyPending;
+      transport.historyPending = {};
+      Object.keys(pending).forEach(function (req) {
+        clearTimeout(pending[req].timer);
+        pending[req].reject(new Error(message));
+      });
+    }
+
     function stopClient() {
+      failPendingHistory('Connessione EMQX chiusa: storico non caricato. ' +
+                         'Riconnettiti e riprova.');
       if (transport.client) {
         try { transport.client.end(true); } catch (e) {}
         transport.client = null;
@@ -1923,7 +1988,7 @@
         transport.connectedAt = Date.now();
         hideLogin();
         setHeaderStatus('Online (remoto)', true);
-        client.subscribe([TOPIC_STATE, TOPIC_STATUS], { qos: 1 });
+        client.subscribe([TOPIC_STATE, TOPIC_STATUS, TOPIC_HISTORY], { qos: 1 });
         var s = transport.socket;
         if (s) {
           s.readyState = RemoteMqttSocket.OPEN;
@@ -1970,6 +2035,10 @@
           if (!transport.espOnline) setHeaderStatus('ESP32 offline', false);
           else if (transport.client) setHeaderStatus('Online (remoto)', true);
           updateBanner();
+          return;
+        }
+        if (topic === TOPIC_HISTORY) {
+          handleHistoryChunk(text);
           return;
         }
         if (topic === TOPIC_STATE) {
@@ -2041,6 +2110,90 @@
       if (typeof this.onclose === 'function') this.onclose();
     };
 
+    // --- Storico sensori da remoto ---
+    // La dashboard fa fetch('/api/history?hours=N') come in locale; qui la
+    // traduciamo in comando MQTT get_history e ricomponiamo i chunk che il
+    // firmware pubblica su aereoponica/history (stesso JSON di /api/history
+    // + req/idx/total, points a sottoinsiemi). Chunk fuori ordine e
+    // duplicati sono gestiti; richieste concorrenti distinte per req.
+    function handleHistoryChunk(text) {
+      var chunk;
+      try { chunk = JSON.parse(text); } catch (e) { return; }
+      if (!chunk || typeof chunk.req !== 'string') return;
+      var pending = transport.historyPending[chunk.req];
+      if (!pending) return; // risposta tardiva/sconosciuta: ignorata
+      var idx = Number(chunk.idx);
+      var total = Number(chunk.total);
+      if (!isFinite(idx) || !isFinite(total) || total < 1 ||
+          idx < 0 || idx >= total || !Array.isArray(chunk.points)) return;
+      if (pending.chunks[idx]) return; // duplicato: vince il primo
+      pending.chunks[idx] = chunk;
+      pending.received++;
+      if (pending.received < total) return;
+      clearTimeout(pending.timer);
+      delete transport.historyPending[chunk.req];
+      var result = {};
+      var base = pending.chunks[0] || chunk;
+      Object.keys(base).forEach(function (k) {
+        if (k !== 'req' && k !== 'idx' && k !== 'total' && k !== 'points') {
+          result[k] = base[k];
+        }
+      });
+      result.points = [];
+      for (var i = 0; i < total; i++) {
+        result.points = result.points.concat(pending.chunks[i].points);
+      }
+      result.count = result.points.length;
+      pending.resolve({
+        ok: true,
+        status: 200,
+        json: function () { return Promise.resolve(result); },
+        text: function () { return Promise.resolve(JSON.stringify(result)); }
+      });
+    }
+
+    function fetchHistoryRemote(url) {
+      if (!transport.client || !transport.client.connected) {
+        return Promise.reject(new Error(
+          'Non sei connesso a EMQX: storico non disponibile da remoto. ' +
+          'Connettiti e riprova.'));
+      }
+      var m = String(url).match(/[?&]hours=([0-9]+(?:\.[0-9]+)?)/);
+      var hours = m ? Number(m[1]) : 24;
+      if (!isFinite(hours) || hours <= 0) hours = 24;
+      transport.historySeq++;
+      var req = 'hist-' + Date.now().toString(36) + '-' +
+                transport.historySeq + '-' +
+                Math.random().toString(16).slice(2, 8);
+      var timeoutMs = transport.historyTimeoutMs;
+      return new Promise(function (resolve, reject) {
+        var timer = setTimeout(function () {
+          delete transport.historyPending[req];
+          var attesa = timeoutMs >= 1000
+            ? Math.round(timeoutMs / 1000) + ' secondi'
+            : timeoutMs + ' ms';
+          reject(new Error(
+            'Tempo scaduto: l\'ESP32 non ha risposto con lo storico ' +
+            'entro ' + attesa + '. Verifica che l\'impianto sia online ' +
+            'e riprova.'));
+        }, timeoutMs);
+        transport.historyPending[req] = {
+          chunks: {}, received: 0, resolve: resolve, reject: reject,
+          timer: timer
+        };
+        try {
+          transport.client.publish(TOPIC_CMD, JSON.stringify({
+            action: 'get_history', hours: hours, req: req
+          }), { qos: 1 });
+        } catch (e) {
+          clearTimeout(timer);
+          delete transport.historyPending[req];
+          reject(new Error('Invio richiesta storico fallito: ' +
+                           ((e && e.message) || e)));
+        }
+      });
+    }
+
     // La dashboard locale ha un fallback HTTP (/api/status, /api/cmd)
     // verso l'ESP32: da remoto quegli endpoint non esistono sull'hosting
     // statico. Intercettiamoli: stato solo via MQTT, comandi solo via MQTT.
@@ -2049,6 +2202,9 @@
     if (nativeFetch) {
       window.fetch = function (url, options) {
         var u = String(url || '');
+        if (u.indexOf('/api/history') >= 0) {
+          return fetchHistoryRemote(u);
+        }
         if (u.indexOf('/api/status') >= 0) {
           return new Promise(function () { /* mai risolta: stato via MQTT */ });
         }
@@ -2196,8 +2352,9 @@
         }
       });
 
-      if (tabId === 'grafici' && chart) {
-        setTimeout(() => chart.resize(), 100);
+      if (tabId === 'grafici') {
+        if (chart) setTimeout(() => chart.resize(), 100);
+        loadHistory(historyHours);
       }
     }
 
@@ -2208,9 +2365,18 @@
     let wsUrl = wsProtocol + wsHost + ':' + wsPort + '/';
     if (window.location.protocol === 'file:') wsUrl = 'ws://127.0.0.1:8080/';
 
-    let stats = { tMin: null, tMax: null, pMin: null, pMax: null, eMin: null, eMax: null };
     let chart;
-    const maxDataPoints = 40;
+    const maxDataPoints = 40;      // punti live prima del caricamento storico
+    const maxChartPoints = 650;    // tetto punti grafico (storico <=500 + coda live)
+    // Storico sensori (GET /api/history?hours=N; da remoto lo shim MQTT
+    // intercetta la stessa fetch e la traduce in comando get_history).
+    let historyHours = 24;
+    let historyData = null;        // ultimo storico caricato (anche vuoto)
+    let historyLoaded = false;     // true se lo storico ha punti nel grafico
+    let historyRequestSeq = 0;     // scarta risposte fuori ordine
+    let chartEpochs = [];          // epoch paralleli a chart.data.labels
+    let lastLivePoint = null;      // ultimo campione live (null = sonda guasta)
+    let lastLiveAppendEpoch = 0;   // ultimo punto live aggiunto allo storico
     let currentPots = [];
     let lastPotsCount = 0;
     let currentWaterRaw = 0;
@@ -2245,20 +2411,40 @@
         data: {
           labels: [],
           datasets: [
-            { label: 'Temp (°C)', borderColor: '#06b6d4', backgroundColor: 'rgba(6, 182, 212, 0.1)', data: [], yAxisID: 'yTemp', tension: 0.35 },
-            { label: 'pH', borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.1)', data: [], yAxisID: 'yPH', tension: 0.35 },
-            { label: 'EC (µS/cm)', borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.1)', data: [], yAxisID: 'yEC', tension: 0.35 }
+            { label: 'Temp (°C)', borderColor: '#06b6d4', backgroundColor: 'rgba(6, 182, 212, 0.1)', data: [], yAxisID: 'yTemp', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2 },
+            { label: 'pH', borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.1)', data: [], yAxisID: 'yPH', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2 },
+            { label: 'EC (µS/cm)', borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.1)', data: [], yAxisID: 'yEC', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2 },
+            { label: 'Livello (%)', borderColor: '#a78bfa', backgroundColor: 'rgba(167, 139, 250, 0.1)', data: [], yAxisID: 'yLevel', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2 }
           ]
         },
         options: {
           responsive: true, maintainAspectRatio: false, animation: { duration: 200 },
+          interaction: { mode: 'index', intersect: false },
           scales: {
-            x: { grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#64748b', maxTicksLimit: 10 } },
-            yTemp: { type: 'linear', position: 'left', min: 10, max: 35, grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#06b6d4' } },
-            yPH: { type: 'linear', position: 'right', min: 4.0, max: 10.0, grid: { drawOnChartArea: false }, ticks: { color: '#10b981' } },
-            yEC: { type: 'linear', position: 'right', min: 0, max: 3500, grid: { drawOnChartArea: false }, ticks: { color: '#f59e0b' } }
+            x: { grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#64748b', maxTicksLimit: 8, maxRotation: 0, autoSkip: true } },
+            yTemp: { type: 'linear', position: 'left', suggestedMin: 10, suggestedMax: 35, grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#06b6d4' } },
+            yPH: { type: 'linear', position: 'right', suggestedMin: 4.0, suggestedMax: 10.0, grid: { drawOnChartArea: false }, ticks: { color: '#10b981' } },
+            yEC: { type: 'linear', position: 'right', suggestedMin: 0, suggestedMax: 3500, grid: { drawOnChartArea: false }, ticks: { color: '#f59e0b' } },
+            yLevel: { type: 'linear', position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false }, ticks: { color: '#a78bfa' } }
           },
-          plugins: { legend: { labels: { color: '#cbd5e1' } } }
+          plugins: {
+            legend: { labels: { color: '#cbd5e1' } },
+            tooltip: {
+              callbacks: {
+                title: items => {
+                  const epoch = items.length ? chartEpochs[items[0].dataIndex] : null;
+                  return epoch ? formatHistoryDateTime(epoch) : '';
+                },
+                label: item => {
+                  const dec = [1, 2, 0, 1][item.datasetIndex];
+                  if (item.parsed.y === null || item.parsed.y === undefined) {
+                    return item.dataset.label + ': sonda guasta';
+                  }
+                  return item.dataset.label + ': ' + item.parsed.y.toFixed(dec);
+                }
+              }
+            }
+          }
         }
       });
       } catch (e) {
@@ -2268,54 +2454,334 @@
       }
     }
 
-    function addDataPoint(timeStr, temp, ph, ec) {
-      const ecUS = ec * 1000;
-      if (chart) {
-      if (chart.data.labels.length >= maxDataPoints) {
+    // --- Storico sensori + resoconto testuale + CSV ---
+    // Ordine punti storico firmware: [epoch, tempC, ph, ec_mS_cm, livelloPct],
+    // null = sonda guasta in quel campione. EC in UI sempre in µS/cm (x1000).
+    const HISTORY_SENSORS = [
+      { key: 'temp',  idx: 1, dec: 1, unit: '°C',     scale: 1 },
+      { key: 'ph',    idx: 2, dec: 2, unit: '',       scale: 1 },
+      { key: 'ec',    idx: 3, dec: 0, unit: ' µS/cm', scale: 1000 },
+      { key: 'level', idx: 4, dec: 1, unit: '%',      scale: 1 }
+    ];
+
+    function validNum(v) {
+      const n = (v === null || v === undefined || v === '') ? NaN : Number(v);
+      return isFinite(n) ? n : null;
+    }
+    function pad2(n) { return String(n).padStart(2, '0'); }
+    function formatHistoryLabel(epoch, hours) {
+      const d = new Date(epoch * 1000);
+      const hm = pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+      return (hours >= 168)
+        ? pad2(d.getDate()) + '/' + pad2(d.getMonth() + 1) + ' ' + hm
+        : hm;
+    }
+    function formatHistoryDateTime(epoch) {
+      const d = new Date(epoch * 1000);
+      return pad2(d.getDate()) + '/' + pad2(d.getMonth() + 1) + '/' + d.getFullYear() +
+             ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+    }
+    function historyRangeText(hours) {
+      if (hours === 1) return 'ultima ora';
+      if (hours === 168) return 'ultimi 7 giorni';
+      return 'ultime ' + hours + ' ore';
+    }
+    function setHistoryStatus(text) {
+      const el = document.getElementById('history-status');
+      if (el) el.innerText = text;
+    }
+    function updateHistoryRangeButtons() {
+      [1, 6, 24, 168].forEach(h => {
+        const btn = document.getElementById('hist-btn-' + h);
+        if (btn) btn.classList.toggle('active', h === historyHours);
+      });
+    }
+    function setHistoryRange(hours) { loadHistory(hours); }
+
+    function formatStatValue(cfg, v) {
+      return (v === null || v === undefined) ? '--' : v.toFixed(cfg.dec) + cfg.unit;
+    }
+    // s: {last,min,max,avg,delta,faultPct} gia' in unita' UI (EC µS/cm).
+    function renderSensorStats(cfg, s) {
+      const set = (suffix, text) => {
+        const el = document.getElementById('stat-' + cfg.key + '-' + suffix);
+        if (el) el.innerText = text;
+      };
+      set('cur', formatStatValue(cfg, s.last));
+      set('min', formatStatValue(cfg, s.min));
+      set('max', formatStatValue(cfg, s.max));
+      set('avg', formatStatValue(cfg, s.avg));
+      set('delta', (s.delta === null || s.delta === undefined) ? '--'
+        : (s.delta > 0 ? '+' : '') + s.delta.toFixed(cfg.dec) + cfg.unit);
+      const faultRow = document.getElementById('stat-' + cfg.key + '-fault-row');
+      if (s.faultPct !== null && s.faultPct !== undefined && s.faultPct > 0) {
+        set('fault', s.faultPct.toFixed(1) + '% del periodo');
+        if (faultRow) faultRow.style.display = '';
+      } else if (faultRow) {
+        faultRow.style.display = 'none';
+      }
+    }
+
+    // Resoconto dal payload storico: stats/fault_pct del firmware se presenti,
+    // altrimenti calcolati dai points. La variazione e' sempre ultimo-primo
+    // valido dai points (il firmware non la fornisce).
+    function renderHistoryStats(data) {
+      const points = data.points || [];
+      HISTORY_SENSORS.forEach((cfg, i) => {
+        let first = null, last = null, min = null, max = null, sum = 0, n = 0, faults = 0;
+        points.forEach(p => {
+          const raw = validNum(p[cfg.idx]);
+          if (raw === null) { faults++; return; }
+          const v = raw * cfg.scale;
+          if (first === null) first = v;
+          last = v; sum += v; n++;
+          if (min === null || v < min) min = v;
+          if (max === null || v > max) max = v;
+        });
+        const fw = (data.stats && data.stats[cfg.key]) || {};
+        const fwVal = name => {
+          const v = validNum(fw[name]);
+          return (v === null) ? null : v * cfg.scale;
+        };
+        const effLast = (fwVal('last') !== null) ? fwVal('last') : last;
+        let faultPct = null;
+        if (Array.isArray(data.fault_pct)) faultPct = validNum(data.fault_pct[i]);
+        if (faultPct === null && points.length) faultPct = faults * 100 / points.length;
+        renderSensorStats(cfg, {
+          last: effLast,
+          min: (fwVal('min') !== null) ? fwVal('min') : min,
+          max: (fwVal('max') !== null) ? fwVal('max') : max,
+          avg: (fwVal('avg') !== null) ? fwVal('avg') : (n ? sum / n : null),
+          delta: (n >= 2 && effLast !== null && first !== null) ? effLast - first : null,
+          faultPct: faultPct
+        });
+      });
+    }
+
+    // Aggiunge un punto al grafico (vals in unita' UI, null = buco).
+    // Niente duplicati sullo stesso secondo; un salto lungo inserisce un
+    // punto nullo cosi' la linea si interrompe (spanGaps: false).
+    function pushChartPoint(epoch, vals, label, gapThresholdSec, deferUpdate) {
+      if (!chart) return;
+      const lastEpoch = chartEpochs.length ? chartEpochs[chartEpochs.length - 1] : null;
+      if (lastEpoch !== null && epoch < lastEpoch) return;
+      if (lastEpoch !== null && epoch === lastEpoch) {
+        chart.data.labels[chart.data.labels.length - 1] = label;
+        vals.forEach((v, i) => {
+          chart.data.datasets[i].data[chart.data.datasets[i].data.length - 1] = v;
+        });
+        if (!deferUpdate) chart.update('none');
+        return;
+      }
+      const pushRaw = (ep, vs, lab) => {
+        chartEpochs.push(ep);
+        chart.data.labels.push(lab);
+        vs.forEach((v, i) => chart.data.datasets[i].data.push(v));
+      };
+      if (lastEpoch !== null && gapThresholdSec && epoch - lastEpoch > gapThresholdSec) {
+        const sepEpoch = lastEpoch + Math.max(1, Math.floor(gapThresholdSec / 2));
+        if (sepEpoch < epoch) {
+          pushRaw(sepEpoch, [null, null, null, null],
+                  formatHistoryLabel(sepEpoch, historyHours));
+        }
+      }
+      pushRaw(epoch, vals, label);
+      const cap = historyLoaded ? maxChartPoints : maxDataPoints;
+      while (chart.data.labels.length > cap) {
+        chartEpochs.shift();
         chart.data.labels.shift();
-        chart.data.datasets[0].data.shift();
-        chart.data.datasets[1].data.shift();
-        chart.data.datasets[2].data.shift();
+        chart.data.datasets.forEach(d => d.data.shift());
       }
-      chart.data.labels.push(timeStr);
-      chart.data.datasets[0].data.push(temp);
-      chart.data.datasets[1].data.push(ph);
-      chart.data.datasets[2].data.push(ecUS);
+      if (!deferUpdate) chart.update('none');
+    }
+
+    function renderHistoryChart(data) {
+      if (!chart) return; // offline senza Chart.js: resoconto e CSV restano ok
+      chartEpochs = [];
+      chart.data.labels = [];
+      chart.data.datasets.forEach(d => { d.data = []; });
+      const step = validNum(data.step_sec);
+      // Buco se mancano piu' di ~2 campioni (impianto spento / senza rete).
+      const gapThreshold = step ? step * 2.5 : 900;
+      (data.points || []).forEach(p => {
+        const ec = validNum(p[3]);
+        pushChartPoint(p[0], [
+          validNum(p[1]), validNum(p[2]),
+          (ec === null) ? null : ec * 1000, validNum(p[4])
+        ], formatHistoryLabel(p[0], data.hours || historyHours), gapThreshold, true);
+      });
       chart.update();
+    }
+
+    function loadHistory(hours) {
+      if (hours !== undefined && hours !== null) historyHours = Number(hours) || 24;
+      updateHistoryRangeButtons();
+      const seq = ++historyRequestSeq;
+      const refreshBtn = document.getElementById('history-refresh-btn');
+      if (refreshBtn) refreshBtn.disabled = true;
+      setHistoryStatus('Caricamento storico (' + historyRangeText(historyHours) + ')…');
+      fetch('/api/history?hours=' + historyHours)
+        .then(r => {
+          if (!r.ok) {
+            throw new Error(r.status === 404
+              ? 'Storico non disponibile su questo firmware: aggiorna il firmware dell\'ESP32 per attivarlo.'
+              : 'Errore HTTP ' + r.status + ' durante il caricamento dello storico.');
+          }
+          return r.json();
+        })
+        .then(data => {
+          if (seq !== historyRequestSeq) return; // risposta superata da una nuova richiesta
+          if (!data || !Array.isArray(data.points)) {
+            throw new Error('Risposta storico non valida ricevuta dall\'ESP32.');
+          }
+          // Normalizza: solo punti con epoch valido, in ordine, senza duplicati.
+          const byEpoch = {};
+          data.points.forEach(p => {
+            if (Array.isArray(p) && validNum(p[0]) !== null) byEpoch[p[0]] = p;
+          });
+          data.points = Object.keys(byEpoch).map(k => byEpoch[k])
+            .sort((a, b) => a[0] - b[0]);
+          data.hours = validNum(data.hours) || historyHours;
+          data.count = data.points.length;
+          historyData = data;
+          historyLoaded = data.points.length > 0;
+          const csvBtn = document.getElementById('history-csv-btn');
+          if (csvBtn) csvBtn.disabled = !historyLoaded;
+          if (!historyLoaded) {
+            // Periodo vuoto: via il vecchio tracciato/resoconto, resta il live.
+            chartEpochs = [];
+            if (chart) {
+              chart.data.labels = [];
+              chart.data.datasets.forEach(d => { d.data = []; });
+              chart.update();
+            }
+            HISTORY_SENSORS.forEach(cfg => renderSensorStats(cfg, {}));
+            setHistoryStatus('Nessun dato storico nel periodo (' +
+              historyRangeText(historyHours) + '): l\'impianto potrebbe essere ' +
+              'stato spento o lo storico non e\' ancora stato registrato. ' +
+              'Intanto il grafico mostra i dati in tempo reale.');
+            return;
+          }
+          renderHistoryChart(data);
+          renderHistoryStats(data);
+          lastLiveAppendEpoch = data.points[data.points.length - 1][0];
+          const from = validNum(data.from) || data.points[0][0];
+          const to = validNum(data.to) || data.points[data.points.length - 1][0];
+          const step = validNum(data.step_sec);
+          setHistoryStatus('Periodo coperto: ' + formatHistoryDateTime(from) +
+            ' → ' + formatHistoryDateTime(to) + ' • ' + data.count + ' punti' +
+            (step ? ' • un punto ogni ~' + Math.round(step / 60) + ' min' : '') +
+            '. I nuovi dati live si aggiungono in coda ogni 30 secondi.');
+        })
+        .catch(err => {
+          if (seq !== historyRequestSeq) return;
+          // Niente crash (es. firmware vecchio senza /api/history): resta
+          // il comportamento live, o lo storico precedente se gia' caricato.
+          setHistoryStatus('⚠️ ' + ((err && err.message) || 'Storico non caricato.') +
+            (historyData && historyLoaded
+              ? ' Restano mostrati i dati caricati in precedenza.'
+              : ' Il grafico continua con i dati in tempo reale.'));
+        })
+        .finally(() => {
+          if (seq === historyRequestSeq && refreshBtn) refreshBtn.disabled = false;
+        });
+    }
+
+    function exportHistoryCsv() {
+      if (!historyData || !historyData.points || !historyData.points.length) {
+        setHistoryStatus('⚠️ Nessun dato storico da esportare: carica prima lo storico con Aggiorna.');
+        return;
       }
+      const num = v => {
+        const n = validNum(v);
+        return (n === null) ? '' : String(n);
+      };
+      const lines = ['data_ora_iso,epoch,temp_c,ph,ec_ms_cm,ec_us_cm,livello_pct'];
+      historyData.points.forEach(p => {
+        const ec = validNum(p[3]);
+        lines.push([
+          new Date(p[0] * 1000).toISOString(), p[0],
+          num(p[1]), num(p[2]), num(p[3]),
+          (ec === null) ? '' : String(parseFloat((ec * 1000).toFixed(3))),
+          num(p[4])
+        ].join(','));
+      });
+      const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'storico-aereoponica-' + (historyData.hours || historyHours) + 'h.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
 
-      if (stats.tMin === null || temp < stats.tMin) stats.tMin = temp;
-      if (stats.tMax === null || temp > stats.tMax) stats.tMax = temp;
-      if (stats.pMin === null || ph < stats.pMin) stats.pMin = ph;
-      if (stats.pMax === null || ph > stats.pMax) stats.pMax = ph;
-      if (stats.eMin === null || ecUS < stats.eMin) stats.eMin = ecUS;
-      if (stats.eMax === null || ecUS > stats.eMax) stats.eMax = ecUS;
+    // Statistiche live di sessione, usate finche' lo storico non e' caricato
+    // (o se il firmware non lo supporta): le card non restano mai vuote.
+    function emptyLiveStats() {
+      const s = {};
+      HISTORY_SENSORS.forEach(cfg => {
+        s[cfg.key] = { first: null, last: null, min: null, max: null,
+                       sum: 0, n: 0, faults: 0, total: 0 };
+      });
+      return s;
+    }
+    let liveStats = emptyLiveStats();
 
-      document.getElementById('stat-temp-min').innerText = stats.tMin.toFixed(1) + '°C';
-      document.getElementById('stat-temp-cur').innerText = temp.toFixed(1) + '°C';
-      document.getElementById('stat-temp-max').innerText = stats.tMax.toFixed(1) + '°C';
-
-      document.getElementById('stat-ph-min').innerText = stats.pMin.toFixed(2);
-      document.getElementById('stat-ph-cur').innerText = ph.toFixed(2);
-      document.getElementById('stat-ph-max').innerText = stats.pMax.toFixed(2);
-
-      document.getElementById('stat-ec-min').innerText = stats.eMin.toFixed(0) + ' µS/cm';
-      document.getElementById('stat-ec-cur').innerText = ecUS.toFixed(0) + ' µS/cm';
-      document.getElementById('stat-ec-max').innerText = stats.eMax.toFixed(0) + ' µS/cm';
+    // Campione live (ogni ~1 s da handleIncomingData). Valori null = sonda
+    // guasta (flag *_ok). Se lo storico e' caricato il punto va in coda al
+    // grafico al massimo ogni 30 s e il resoconto resta quello del periodo;
+    // altrimenti grafico e card seguono il live come prima.
+    function addDataPoint(timeStr, temp, ph, ec, level) {
+      const epoch = Math.floor(Date.now() / 1000);
+      const ecMs = validNum(ec);
+      const vals = [validNum(temp), validNum(ph),
+                    (ecMs === null) ? null : ecMs * 1000, validNum(level)];
+      lastLivePoint = { epoch: epoch, temp: vals[0], ph: vals[1],
+                        ec: ecMs, level: vals[3] };
+      HISTORY_SENSORS.forEach((cfg, i) => {
+        const s = liveStats[cfg.key];
+        s.total++;
+        if (vals[i] === null) { s.faults++; return; }
+        if (s.first === null) s.first = vals[i];
+        s.last = vals[i]; s.sum += vals[i]; s.n++;
+        if (s.min === null || vals[i] < s.min) s.min = vals[i];
+        if (s.max === null || vals[i] > s.max) s.max = vals[i];
+      });
+      if (!historyLoaded) {
+        HISTORY_SENSORS.forEach(cfg => {
+          const s = liveStats[cfg.key];
+          renderSensorStats(cfg, {
+            last: s.last, min: s.min, max: s.max,
+            avg: s.n ? s.sum / s.n : null,
+            delta: (s.n >= 2) ? s.last - s.first : null,
+            faultPct: s.total ? s.faults * 100 / s.total : null
+          });
+        });
+        pushChartPoint(epoch, vals, timeStr, 120);
+      } else if (epoch - lastLiveAppendEpoch >= 30) {
+        const step = historyData ? validNum(historyData.step_sec) : null;
+        pushChartPoint(epoch, vals, formatHistoryLabel(epoch, historyHours),
+                       step ? step * 2.5 : 900);
+        lastLiveAppendEpoch = epoch;
+      }
     }
 
     function clearChart() {
+      historyData = null;
+      historyLoaded = false;
+      chartEpochs = [];
+      liveStats = emptyLiveStats();
       if (chart) {
         chart.data.labels = [];
-        chart.data.datasets.forEach(d => d.data = []);
+        chart.data.datasets.forEach(d => { d.data = []; });
         chart.update();
       }
-      stats = { tMin: null, tMax: null, pMin: null, pMax: null, eMin: null, eMax: null };
-      ['stat-temp-min','stat-temp-cur','stat-temp-max','stat-ph-min','stat-ph-cur','stat-ph-max',
-       'stat-ec-min','stat-ec-cur','stat-ec-max'].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.innerText = '--';
-      });
+      HISTORY_SENSORS.forEach(cfg => renderSensorStats(cfg, {}));
+      const csvBtn = document.getElementById('history-csv-btn');
+      if (csvBtn) csvBtn.disabled = true;
+      setHistoryStatus('Tracciato pulito: premi Aggiorna per ricaricare lo storico.');
     }
 
     let isHttpPolling = false;
@@ -2718,8 +3184,15 @@
       const timeStr = now.getHours().toString().padStart(2, '0') + ':' + 
                       now.getMinutes().toString().padStart(2, '0') + ':' + 
                       now.getSeconds().toString().padStart(2, '0');
-      if (data.temp !== undefined && data.ph !== undefined && data.ec !== undefined) {
-        addDataPoint(timeStr, data.temp, data.ph, data.ec);
+      if (data.temp !== undefined || data.ph !== undefined ||
+          data.ec !== undefined || data.waterLevel !== undefined) {
+        // Sonda guasta (flag *_ok false) = null: buco nel grafico, non zero.
+        addDataPoint(timeStr,
+          (data.temp_ok === false) ? null : data.temp,
+          (data.ph_ok === false) ? null : data.ph,
+          (data.ec_ok === false) ? null : data.ec,
+          (data.wl_ok === false || data.waterLevel === undefined) ? null
+            : Math.min(Math.max(Number(data.waterLevel), 0), 100));
       }
 
       if (data.relay_active_low !== undefined) {
