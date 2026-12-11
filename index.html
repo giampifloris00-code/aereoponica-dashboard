@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login EMQX + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: 0e10166b0f4b7f43e7c06d0bcb20d54afc649e0676881d4e13022b782e893853
+     sha256 sorgente locale: 7e87b7bc7cb1eeb7b113deb4ff57caca0de4384c6b1ec2ed230f80db6d5bcd8b
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -910,6 +910,43 @@
         <div id="mh-alarm-banner" style="display:none; margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.45); color: #fca5a5; font-weight: 600;"></div>
         <div id="mh-meta" style="color: var(--text-muted); font-size: 0.83rem; margin-top: 10px;">
           Sola lettura dal cloud MarsPro: configura email e password in Configurazione → Mars Hydro iControl.
+        </div>
+      </div>
+
+      <!-- ATTUATORI iCONTROL (v1.7.0, CA pinnata, comandi manuali) -->
+      <div class="card" id="mh-act-card" style="margin-bottom: 25px; --card-accent: var(--accent-blue);">
+        <div class="card-header">
+          <span class="card-title">💡 Attuatori iControl (luce e deumidificatore)</span>
+          <span class="indicator-pill" id="mh-act-pill">In attesa</span>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-top: 10px;">
+          <div>
+            <div style="color: var(--text-muted); font-size: 0.8rem;">Luce</div>
+            <b style="font-size: 1.3rem;" id="mh-act-light">--</b>
+            <div style="display:flex; gap:8px; margin-top:8px;">
+              <button class="btn btn-primary" id="mh-light-on" onclick="mhActuatorCmd('light',1)">Accendi</button>
+              <button class="btn btn-outline" id="mh-light-off" onclick="mhActuatorCmd('light',0)">Spegni</button>
+            </div>
+            <div style="margin-top:10px;">
+              <label for="mh-light-level">Dimmer <b id="mh-light-level-val">50</b>%</label>
+              <input type="range" id="mh-light-level" min="10" max="100" step="1" value="50"
+                     style="width:100%;" oninput="document.getElementById('mh-light-level-val').innerText=this.value">
+              <button class="btn btn-outline" id="mh-light-level-btn" onclick="mhActuatorCmd('light',2)">Applica dimmer</button>
+            </div>
+          </div>
+          <div>
+            <div style="color: var(--text-muted); font-size: 0.8rem;">Deumidificatore</div>
+            <b style="font-size: 1.3rem;" id="mh-act-dehum">--</b>
+            <div style="display:flex; gap:8px; margin-top:8px;">
+              <button class="btn btn-primary" id="mh-dehum-on" onclick="mhActuatorCmd('dehumidifier',1)">Accendi</button>
+              <button class="btn btn-outline" id="mh-dehum-off" onclick="mhActuatorCmd('dehumidifier',0)">Spegni</button>
+            </div>
+          </div>
+        </div>
+        <div id="mh-act-meta" style="color: var(--text-muted); font-size: 0.83rem; margin-top: 10px;">
+          Comandi manuali via cloud MarsPro verificato. Attenzione: un comando passa
+          l'attuatore in <b>Manuale</b>; timer/programma restano salvati ma inattivi
+          finché non li riattivi dall'app MarsPro.
         </div>
       </div>
 
@@ -3495,6 +3532,40 @@
           : '--';
         applyTelemetryChecked('mh-enabled', data.mh_enabled);
       }
+        // Attuatori iControl (v1.7.0)
+        const modeName = m => (m === null || m === undefined || m < 0) ? 'Manuale'
+          : (m === 1 ? 'Timer' : (m === 12 ? 'Timer PPFD' : (m === 4 ? 'Ambientale' : 'Modo ' + m)));
+        const lightEl = document.getElementById('mh-act-light');
+        if (data.mh_act_light_on !== undefined && data.mh_act_light_on >= 0) {
+          lightEl.innerText = (data.mh_act_light_on ? '🟢 Accesa' : '⚪ Spenta') +
+            (data.mh_act_light_level >= 0 ? ' · ' + data.mh_act_light_level + '%' : '') +
+            ' · ' + modeName(data.mh_act_light_mode);
+          if (!mhLevelDirty && data.mh_act_light_level >= 10) {
+            document.getElementById('mh-light-level').value = data.mh_act_light_level;
+            document.getElementById('mh-light-level-val').innerText = data.mh_act_light_level;
+          }
+        } else lightEl.innerText = '--';
+        const dehumEl = document.getElementById('mh-act-dehum');
+        if (data.mh_act_dehum_on !== undefined && data.mh_act_dehum_on >= 0) {
+          dehumEl.innerText = (data.mh_act_dehum_on ? '🟢 Acceso' : '⚪ Spento') +
+            ' · ' + modeName(data.mh_act_dehum_mode);
+        } else dehumEl.innerText = '--';
+        const actPill = document.getElementById('mh-act-pill');
+        const actAge = data.mh_act_age_sec;
+        if (!data.mh_enabled) { actPill.innerText = 'Disattivato'; actPill.className = 'indicator-pill'; }
+        else if (data.mh_cmd_pending) { actPill.innerText = '⏳ Comando in corso'; actPill.className = 'indicator-pill warning'; }
+        else if (actAge !== undefined && actAge >= 0 && actAge <= 900) { actPill.innerText = '🟢 Aggiornato'; actPill.className = 'indicator-pill'; }
+        else { actPill.innerText = '⚪ Stato vecchio/assente'; actPill.className = 'indicator-pill warning'; }
+        let actMeta = data.mh_act_status || '';
+        if (actAge !== undefined && actAge >= 0) {
+          const m = Math.round(actAge / 60);
+          actMeta += m <= 1 ? ' · letto ora' : ' · letto circa ' + m + ' min fa';
+        }
+        actMeta += ' · Un comando passa l\'attuatore in Manuale (timer/programma inattivi finché non li riattivi da app MarsPro).';
+        document.getElementById('mh-act-meta').innerText = actMeta;
+        const actBusy = !!data.mh_cmd_pending || !data.mh_enabled;
+        ['mh-light-on','mh-light-off','mh-light-level-btn','mh-dehum-on','mh-dehum-off']
+          .forEach(id => { const el = document.getElementById(id); if (el) el.disabled = actBusy; });
       // Soglie allarme salvate sul firmware (th_*): popolano i campi cfg-* e
       // guidano gli allarmi visivi. EC in mS/cm nel protocollo, uS/cm in UI.
       if (data.th_temp_max !== undefined || data.th_ph_min !== undefined ||
@@ -4083,6 +4154,25 @@
       }
     }
 
+    let mhLevelDirty = false;
+    document.addEventListener('input', e => {
+      if (e.target && e.target.id === 'mh-light-level') mhLevelDirty = true;
+    });
+    function mhActuatorCmd(actuator, cmd) {
+      const name = actuator === 'light' ? 'Luce' : 'Deumidificatore';
+      const level = parseInt(document.getElementById('mh-light-level').value, 10);
+      const what = cmd === 2 ? ('dimmer luce al ' + level + '%')
+        : (name + ' ' + (cmd === 1 ? 'ACCESO/A' : 'SPENTO/A'));
+      if (!confirm('Confermi comando iControl: ' + what + '?\n\n' +
+          'L\'attuatore passera\' in Manuale: timer/programma restano ' +
+          'salvati ma inattivi finche\' non li riattivi dall\'app MarsPro.'))
+        return;
+      mhLevelDirty = false;
+      sendCommand({ action: "mh_actuator_cmd", actuator: actuator, cmd: cmd,
+        value: cmd === 2 ? level : 0,
+        req: 'mh-' + Date.now() + '-' + Math.floor(Math.random() * 1e6),
+        issued_at: Math.floor(Date.now() / 1000) });
+    }
     function sendCommand(cmdObj) {
       if (ws && ws.readyState === RemoteMqttSocket.OPEN) {
         ws.send(JSON.stringify(cmdObj));
