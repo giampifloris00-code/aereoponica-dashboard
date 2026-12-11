@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login EMQX + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: 561fe142e535b471721e05d1472ec19c13c19775de0061f3acc499b9504aeb20
+     sha256 sorgente locale: 0e10166b0f4b7f43e7c06d0bcb20d54afc649e0676881d4e13022b782e893853
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -891,6 +891,7 @@
         <div class="card-header">
           <span class="card-title">🌡️ Clima iControl (Mars Hydro)</span>
           <span class="indicator-pill" id="mh-pill">Non configurato</span>
+          <span class="indicator-pill" id="mh-alarm-pill">Allarmi clima: --</span>
         </div>
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-top: 10px;">
           <div><div style="color: var(--text-muted); font-size: 0.8rem;">Temperatura aria</div>
@@ -906,6 +907,7 @@
           <div><div style="color: var(--text-muted); font-size: 0.8rem;">Substrato T / umidità / EC</div>
             <b style="font-size: 1.1rem;" id="mh-soil">--</b></div>
         </div>
+        <div id="mh-alarm-banner" style="display:none; margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.45); color: #fca5a5; font-weight: 600;"></div>
         <div id="mh-meta" style="color: var(--text-muted); font-size: 0.83rem; margin-top: 10px;">
           Sola lettura dal cloud MarsPro: configura email e password in Configurazione → Mars Hydro iControl.
         </div>
@@ -1163,6 +1165,33 @@
           <div class="stat-row"><span>Media:</span><b id="stat-ec-avg">--</b></div>
           <div class="stat-row"><span>Variazione nel periodo:</span><b id="stat-ec-delta">--</b></div>
           <div class="stat-row" id="stat-ec-fault-row" style="display:none;"><span>Tempo sonda guasta:</span><b id="stat-ec-fault">--</b></div>
+        </div>
+        <div class="card">
+          <div class="card-title">🌡️ Resoconto Temp aria iControl (°C)</div>
+          <div class="stat-row"><span>Ultimo:</span><b id="stat-air-cur" style="color: #f97316;">--</b></div>
+          <div class="stat-row"><span>Minima:</span><b id="stat-air-min">--</b></div>
+          <div class="stat-row"><span>Massima:</span><b id="stat-air-max">--</b></div>
+          <div class="stat-row"><span>Media:</span><b id="stat-air-avg">--</b></div>
+          <div class="stat-row"><span>Variazione nel periodo:</span><b id="stat-air-delta">--</b></div>
+          <div class="stat-row" id="stat-air-fault-row" style="display:none;"><span>Tempo senza dato clima:</span><b id="stat-air-fault">--</b></div>
+        </div>
+        <div class="card">
+          <div class="card-title">💨 Resoconto Umidità aria iControl (%)</div>
+          <div class="stat-row"><span>Ultimo:</span><b id="stat-humi-cur" style="color: #38bdf8;">--</b></div>
+          <div class="stat-row"><span>Minima:</span><b id="stat-humi-min">--</b></div>
+          <div class="stat-row"><span>Massima:</span><b id="stat-humi-max">--</b></div>
+          <div class="stat-row"><span>Media:</span><b id="stat-humi-avg">--</b></div>
+          <div class="stat-row"><span>Variazione nel periodo:</span><b id="stat-humi-delta">--</b></div>
+          <div class="stat-row" id="stat-humi-fault-row" style="display:none;"><span>Tempo senza dato clima:</span><b id="stat-humi-fault">--</b></div>
+        </div>
+        <div class="card">
+          <div class="card-title">🍃 Resoconto VPD iControl (kPa)</div>
+          <div class="stat-row"><span>Ultimo:</span><b id="stat-vpd-cur" style="color: #4ade80;">--</b></div>
+          <div class="stat-row"><span>Minimo:</span><b id="stat-vpd-min">--</b></div>
+          <div class="stat-row"><span>Massimo:</span><b id="stat-vpd-max">--</b></div>
+          <div class="stat-row"><span>Media:</span><b id="stat-vpd-avg">--</b></div>
+          <div class="stat-row"><span>Variazione nel periodo:</span><b id="stat-vpd-delta">--</b></div>
+          <div class="stat-row" id="stat-vpd-fault-row" style="display:none;"><span>Tempo senza dato clima:</span><b id="stat-vpd-fault">--</b></div>
         </div>
         <div class="card">
           <div class="card-title">💧 Resoconto Livello secondario (%)</div>
@@ -1704,6 +1733,10 @@
           <div class="form-group"><label>Temperatura Acqua Max (°C):</label><input type="number" id="cfg-temp-max" class="form-input" value="24.0" step="0.5"></div>
           <div class="form-group"><label>pH Range Ottimale (Min - Max):</label><div style="display: flex; gap: 8px;"><input type="number" id="cfg-ph-min" class="form-input" value="5.5" step="0.1"><input type="number" id="cfg-ph-max" class="form-input" value="6.5" step="0.1"></div></div>
           <div class="form-group"><label>EC Range Ottimale (µS/cm):</label><div style="display: flex; gap: 8px;"><input type="number" id="cfg-ec-min" class="form-input" value="1200" step="10"><input type="number" id="cfg-ec-max" class="form-input" value="2200" step="10"></div></div>
+          <div class="form-group"><label>🌡️ Temperatura Aria iControl (°C, Min - Max):</label><div style="display: flex; gap: 8px;"><input type="number" id="cfg-air-min" class="form-input" value="15" step="0.5"><input type="number" id="cfg-air-max" class="form-input" value="30" step="0.5"></div></div>
+          <div class="form-group"><label>💨 Umidità Aria iControl (%, Min - Max):</label><div style="display: flex; gap: 8px;"><input type="number" id="cfg-humi-min" class="form-input" value="40" step="1"><input type="number" id="cfg-humi-max" class="form-input" value="80" step="1"></div></div>
+          <div class="form-group"><label>🍃 VPD iControl (kPa, Min - Max):</label><div style="display: flex; gap: 8px;"><input type="number" id="cfg-vpd-min" class="form-input" value="0.4" step="0.1"><input type="number" id="cfg-vpd-max" class="form-input" value="1.6" step="0.1"></div></div>
+          <p style="color: var(--text-muted); font-size: 0.82rem; margin: 4px 0 10px;">Allarmi clima solo su dato iControl fresco (meno di 15 minuti): con dato vecchio o assente la card Clima mostra «clima non aggiornato», senza allarme soglia.</p>
           <button class="btn btn-primary" onclick="saveThresholds()">💾 Salva Soglie Allarme</button>
           <div id="cfg-thresholds-status" style="font-size: 0.8rem; color: var(--text-muted); margin-top: 8px;"></div>
         </div>
@@ -2776,6 +2809,8 @@
       'mqtt-host', 'mqtt-user', 'mqtt-pass', 'mqtt-enabled',
       'mh-email', 'mh-pass', 'mh-enabled',
       'cfg-temp-max', 'cfg-ph-min', 'cfg-ph-max', 'cfg-ec-min', 'cfg-ec-max',
+      'cfg-air-min', 'cfg-air-max', 'cfg-humi-min', 'cfg-humi-max',
+      'cfg-vpd-min', 'cfg-vpd-max',
       'wl-pump-enabled', 'wl-pump-threshold', 'wl-pump-run',
       'wl-pump-cooldown', 'wl-pump-mode',
       'dn-day-hr', 'dn-night-hr', 'dn-day-sp', 'dn-day-pa',
@@ -2877,7 +2912,10 @@
             { label: 'Temp (°C)', borderColor: '#06b6d4', backgroundColor: 'rgba(6, 182, 212, 0.1)', data: [], yAxisID: 'yTemp', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2 },
             { label: 'pH', borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.1)', data: [], yAxisID: 'yPH', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2 },
             { label: 'EC (µS/cm)', borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.1)', data: [], yAxisID: 'yEC', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2 },
-            { label: 'Livello (%)', borderColor: '#a78bfa', backgroundColor: 'rgba(167, 139, 250, 0.1)', data: [], yAxisID: 'yLevel', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2 }
+            { label: 'Livello (%)', borderColor: '#a78bfa', backgroundColor: 'rgba(167, 139, 250, 0.1)', data: [], yAxisID: 'yLevel', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2 },
+            { label: 'Temp aria (°C)', borderColor: '#f97316', backgroundColor: 'rgba(249, 115, 22, 0.1)', data: [], yAxisID: 'yTemp', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2, borderDash: [6, 3] },
+            { label: 'Umidità aria (%)', borderColor: '#38bdf8', backgroundColor: 'rgba(56, 189, 248, 0.1)', data: [], yAxisID: 'yHumi', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2, borderDash: [6, 3] },
+            { label: 'VPD (kPa)', borderColor: '#4ade80', backgroundColor: 'rgba(74, 222, 128, 0.1)', data: [], yAxisID: 'yVpd', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2, borderDash: [2, 2] }
           ]
         },
         options: {
@@ -2888,7 +2926,9 @@
             yTemp: { type: 'linear', position: 'left', suggestedMin: 10, suggestedMax: 35, grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#06b6d4' } },
             yPH: { type: 'linear', position: 'right', suggestedMin: 4.0, suggestedMax: 10.0, grid: { drawOnChartArea: false }, ticks: { color: '#10b981' } },
             yEC: { type: 'linear', position: 'right', suggestedMin: 0, suggestedMax: 3500, grid: { drawOnChartArea: false }, ticks: { color: '#f59e0b' } },
-            yLevel: { type: 'linear', position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false }, ticks: { color: '#a78bfa' } }
+            yLevel: { type: 'linear', position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false }, ticks: { color: '#a78bfa' } },
+            yHumi: { type: 'linear', position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false }, ticks: { color: '#38bdf8' } },
+            yVpd: { type: 'linear', position: 'right', suggestedMin: 0, suggestedMax: 2, grid: { drawOnChartArea: false }, ticks: { color: '#4ade80' } }
           },
           plugins: {
             legend: { labels: { color: '#cbd5e1' } },
@@ -2899,9 +2939,10 @@
                   return epoch ? formatHistoryDateTime(epoch) : '';
                 },
                 label: item => {
-                  const dec = [1, 2, 0, 1][item.datasetIndex];
+                  const dec = [1, 2, 0, 1, 1, 1, 2][item.datasetIndex];
                   if (item.parsed.y === null || item.parsed.y === undefined) {
-                    return item.dataset.label + ': sonda guasta';
+                    return item.dataset.label + (item.datasetIndex >= 4
+                      ? ': dato clima assente' : ': sonda guasta');
                   }
                   return item.dataset.label + ': ' + item.parsed.y.toFixed(dec);
                 }
@@ -2918,13 +2959,17 @@
     }
 
     // --- Storico sensori + resoconto testuale + CSV ---
-    // Ordine punti storico firmware: [epoch, tempC, ph, ec_mS_cm, livelloPct],
-    // null = sonda guasta in quel campione. EC in UI sempre in µS/cm (x1000).
+    // Ordine punti storico firmware: [epoch, tempC, ph, ec_mS_cm, livelloPct,
+    // tempAriaC, umiditaAriaPct, vpdKpa] (clima iControl in coda, v1.6.0),
+    // null = sonda guasta / dato clima assente. EC in UI in µS/cm (x1000).
     const HISTORY_SENSORS = [
       { key: 'temp',  idx: 1, dec: 1, unit: '°C',     scale: 1 },
       { key: 'ph',    idx: 2, dec: 2, unit: '',       scale: 1 },
       { key: 'ec',    idx: 3, dec: 0, unit: ' µS/cm', scale: 1000 },
-      { key: 'level', idx: 4, dec: 1, unit: '%',      scale: 1 }
+      { key: 'level', idx: 4, dec: 1, unit: '%',      scale: 1 },
+      { key: 'air',   idx: 5, dec: 1, unit: '°C',     scale: 1 },
+      { key: 'humi',  idx: 6, dec: 1, unit: '%',      scale: 1 },
+      { key: 'vpd',   idx: 7, dec: 2, unit: ' kPa',   scale: 1 }
     ];
 
     function validNum(v) {
@@ -3044,7 +3089,7 @@
       if (lastEpoch !== null && gapThresholdSec && epoch - lastEpoch > gapThresholdSec) {
         const sepEpoch = lastEpoch + Math.max(1, Math.floor(gapThresholdSec / 2));
         if (sepEpoch < epoch) {
-          pushRaw(sepEpoch, [null, null, null, null],
+          pushRaw(sepEpoch, chart.data.datasets.map(() => null),
                   formatHistoryLabel(sepEpoch, historyHours));
         }
       }
@@ -3070,7 +3115,8 @@
         const ec = validNum(p[3]);
         pushChartPoint(p[0], [
           validNum(p[1]), validNum(p[2]),
-          (ec === null) ? null : ec * 1000, validNum(p[4])
+          (ec === null) ? null : ec * 1000, validNum(p[4]),
+          validNum(p[5]), validNum(p[6]), validNum(p[7])
         ], formatHistoryLabel(p[0], data.hours || historyHours), gapThreshold, true);
       });
       chart.update();
@@ -3159,14 +3205,14 @@
         const n = validNum(v);
         return (n === null) ? '' : String(n);
       };
-      const lines = ['data_ora_iso,epoch,temp_c,ph,ec_ms_cm,ec_us_cm,livello_pct'];
+      const lines = ['data_ora_iso,epoch,temp_c,ph,ec_ms_cm,ec_us_cm,livello_pct,temp_aria_c,umidita_aria_pct,vpd_kpa'];
       historyData.points.forEach(p => {
         const ec = validNum(p[3]);
         lines.push([
           new Date(p[0] * 1000).toISOString(), p[0],
           num(p[1]), num(p[2]), num(p[3]),
           (ec === null) ? '' : String(parseFloat((ec * 1000).toFixed(3))),
-          num(p[4])
+          num(p[4]), num(p[5]), num(p[6]), num(p[7])
         ].join(','));
       });
       const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
@@ -3196,11 +3242,17 @@
     // guasta (flag *_ok). Se lo storico e' caricato il punto va in coda al
     // grafico al massimo ogni 30 s e il resoconto resta quello del periodo;
     // altrimenti grafico e card seguono il live come prima.
+    // Ultimo clima iControl da telemetria (per punti live grafico):
+    // valori solo se freschi, altrimenti null (buco, mai ripetuti).
+    let mhLiveClimate = { fresh: false, air: null, humi: null, vpd: null };
     function addDataPoint(timeStr, temp, ph, ec, level) {
       const epoch = Math.floor(Date.now() / 1000);
       const ecMs = validNum(ec);
       const vals = [validNum(temp), validNum(ph),
-                    (ecMs === null) ? null : ecMs * 1000, validNum(level)];
+                    (ecMs === null) ? null : ecMs * 1000, validNum(level),
+                    mhLiveClimate.fresh ? mhLiveClimate.air : null,
+                    mhLiveClimate.fresh ? mhLiveClimate.humi : null,
+                    mhLiveClimate.fresh ? mhLiveClimate.vpd : null];
       lastLivePoint = { epoch: epoch, temp: vals[0], ph: vals[1],
                         ec: ecMs, level: vals[3] };
       HISTORY_SENSORS.forEach((cfg, i) => {
@@ -3380,6 +3432,53 @@
         if (!data.mh_enabled) { pill.innerText = 'Disattivato'; pill.className = 'indicator-pill'; }
         else if (data.mh_online) { pill.innerText = '🟢 Online'; pill.className = 'indicator-pill'; }
         else { pill.innerText = '⚪ Dato vecchio/assente'; pill.className = 'indicator-pill warning'; }
+        // Allarmi clima (v1.6.0): solo su dato fresco (mh_fresh, eta'
+        // <= 15 min). Stale/assente = "clima non aggiornato", distinto
+        // dall'allarme soglia. Bit firmware mh_alarm_bits se presenti,
+        // altrimenti calcolo locale dalle soglie th_* in telemetria.
+        const mhFresh = (data.mh_fresh !== undefined)
+          ? data.mh_fresh === true
+          : (data.mh_enabled && data.mh_online &&
+             (data.mh_age_sec === undefined || data.mh_age_sec <= 900));
+        mhLiveClimate = { fresh: mhFresh,
+          air: validNum(data.mh_temp), humi: validNum(data.mh_humi),
+          vpd: validNum(data.mh_vpd) };
+        const alarmPill = document.getElementById('mh-alarm-pill');
+        const alarmBanner = document.getElementById('mh-alarm-banner');
+        const alarmLabels = [];
+        if (mhFresh && currentThresholds) {
+          const th = currentThresholds;
+          const chk = (v, lo, hi, name, unit, dec) => {
+            if (v === null || lo === null || hi === null) return;
+            if (v < lo) alarmLabels.push(name + ' ' + v.toFixed(dec) + unit +
+              ' sotto ' + lo.toFixed(dec) + unit);
+            if (v > hi) alarmLabels.push(name + ' ' + v.toFixed(dec) + unit +
+              ' sopra ' + hi.toFixed(dec) + unit);
+          };
+          chk(mhLiveClimate.air, th.airMin, th.airMax, 'Temp aria', '°C', 1);
+          chk(mhLiveClimate.humi, th.humiMin, th.humiMax, 'Umidità aria', '%', 0);
+          chk(mhLiveClimate.vpd, th.vpdMin, th.vpdMax, 'VPD', ' kPa', 2);
+        }
+        const fwAlarm = mhFresh && Number(data.mh_alarm_bits || 0) > 0;
+        if (!data.mh_enabled) {
+          alarmPill.innerText = 'Allarmi clima: disattivati';
+          alarmPill.className = 'indicator-pill';
+          alarmBanner.style.display = 'none';
+        } else if (!mhFresh) {
+          alarmPill.innerText = '⚪ Clima non aggiornato';
+          alarmPill.className = 'indicator-pill warning';
+          alarmBanner.style.display = 'none';
+        } else if (alarmLabels.length || fwAlarm) {
+          alarmPill.innerText = '🔴 Allarme clima';
+          alarmPill.className = 'indicator-pill danger';
+          alarmBanner.innerText = '⚠️ Allarme clima iControl: ' +
+            (alarmLabels.length ? alarmLabels.join(' · ') : 'valore fuori soglia');
+          alarmBanner.style.display = '';
+        } else {
+          alarmPill.innerText = '🟢 Clima ottimale';
+          alarmPill.className = 'indicator-pill';
+          alarmBanner.style.display = 'none';
+        }
         let meta = data.mh_status || '';
         if (data.mh_device) meta += ' · ' + data.mh_device +
           (data.mh_serial_tail ? ' (…' + data.mh_serial_tail + ')' : '');
@@ -3401,12 +3500,16 @@
       if (data.th_temp_max !== undefined || data.th_ph_min !== undefined ||
           data.th_ph_max !== undefined || data.th_ec_min !== undefined ||
           data.th_ec_max !== undefined) {
+        const thNum = v => (v !== undefined && isFinite(Number(v))) ? Number(v) : null;
         currentThresholds = {
-          tempMax: (data.th_temp_max !== undefined) ? Number(data.th_temp_max) : null,
-          phMin: (data.th_ph_min !== undefined) ? Number(data.th_ph_min) : null,
-          phMax: (data.th_ph_max !== undefined) ? Number(data.th_ph_max) : null,
-          ecMin: (data.th_ec_min !== undefined) ? Number(data.th_ec_min) : null,
-          ecMax: (data.th_ec_max !== undefined) ? Number(data.th_ec_max) : null
+          tempMax: thNum(data.th_temp_max),
+          phMin: thNum(data.th_ph_min),
+          phMax: thNum(data.th_ph_max),
+          ecMin: thNum(data.th_ec_min),
+          ecMax: thNum(data.th_ec_max),
+          airMin: thNum(data.th_air_min), airMax: thNum(data.th_air_max),
+          humiMin: thNum(data.th_humi_min), humiMax: thNum(data.th_humi_max),
+          vpdMin: thNum(data.th_vpd_min), vpdMax: thNum(data.th_vpd_max)
         };
         const setIfIdle = (id, val, dec) => {
           if (val !== null && isFinite(val)) applyTelemetryValue(id, val.toFixed(dec));
@@ -3416,6 +3519,12 @@
         setIfIdle('cfg-ph-max', currentThresholds.phMax, 1);
         setIfIdle('cfg-ec-min', currentThresholds.ecMin === null ? null : currentThresholds.ecMin * 1000, 0);
         setIfIdle('cfg-ec-max', currentThresholds.ecMax === null ? null : currentThresholds.ecMax * 1000, 0);
+        setIfIdle('cfg-air-min', currentThresholds.airMin, 1);
+        setIfIdle('cfg-air-max', currentThresholds.airMax, 1);
+        setIfIdle('cfg-humi-min', currentThresholds.humiMin, 0);
+        setIfIdle('cfg-humi-max', currentThresholds.humiMax, 0);
+        setIfIdle('cfg-vpd-min', currentThresholds.vpdMin, 2);
+        setIfIdle('cfg-vpd-max', currentThresholds.vpdMax, 2);
         // Conferma onesta: le soglie appena inviate risultano salvate solo
         // quando la telemetria le rilegge uguali.
         if (pendingThresholds) {
@@ -3425,7 +3534,13 @@
               close(currentThresholds.phMin, pendingThresholds.phMin) &&
               close(currentThresholds.phMax, pendingThresholds.phMax) &&
               close(currentThresholds.ecMin, pendingThresholds.ecMin) &&
-              close(currentThresholds.ecMax, pendingThresholds.ecMax)) {
+              close(currentThresholds.ecMax, pendingThresholds.ecMax) &&
+              close(currentThresholds.airMin, pendingThresholds.airMin) &&
+              close(currentThresholds.airMax, pendingThresholds.airMax) &&
+              close(currentThresholds.humiMin, pendingThresholds.humiMin) &&
+              close(currentThresholds.humiMax, pendingThresholds.humiMax) &&
+              close(currentThresholds.vpdMin, pendingThresholds.vpdMin) &&
+              close(currentThresholds.vpdMax, pendingThresholds.vpdMax)) {
             if (thStatus) {
               thStatus.style.color = 'var(--accent-green)';
               thStatus.innerText = '✓ Soglie confermate dal firmware (rilette in telemetria).';
@@ -4616,17 +4731,22 @@
       alert('Programmazione nebulizzazione salvata!\nIl ciclo riparte in pausa: prossimo spruzzo comune al countdown in alto.');
     }
     function saveThresholds() {
-      const tMax = parseFloat(document.getElementById('cfg-temp-max').value);
-      const pMin = parseFloat(document.getElementById('cfg-ph-min').value);
-      const pMax = parseFloat(document.getElementById('cfg-ph-max').value);
-      const eMinUS = parseFloat(document.getElementById('cfg-ec-min').value);
-      const eMaxUS = parseFloat(document.getElementById('cfg-ec-max').value);
+      const val = id => parseFloat(document.getElementById(id).value);
+      const tMax = val('cfg-temp-max');
+      const pMin = val('cfg-ph-min');
+      const pMax = val('cfg-ph-max');
+      const eMinUS = val('cfg-ec-min');
+      const eMaxUS = val('cfg-ec-max');
+      const airMin = val('cfg-air-min'), airMax = val('cfg-air-max');
+      const humiMin = val('cfg-humi-min'), humiMax = val('cfg-humi-max');
+      const vpdMin = val('cfg-vpd-min'), vpdMax = val('cfg-vpd-max');
       const thStatus = document.getElementById('cfg-thresholds-status');
       const fail = (msg) => {
         if (thStatus) { thStatus.style.color = '#f87171'; thStatus.innerText = '✗ ' + msg; }
         alert(msg);
       };
-      if (![tMax, pMin, pMax, eMinUS, eMaxUS].every(isFinite)) {
+      if (![tMax, pMin, pMax, eMinUS, eMaxUS,
+            airMin, airMax, humiMin, humiMax, vpdMin, vpdMax].every(isFinite)) {
         fail("Inserisci valori numerici validi per tutte le soglie allarme.");
         return;
       }
@@ -4639,12 +4759,31 @@
         fail("Range EC non valido: il minimo deve essere minore del massimo.");
         return;
       }
+      if (airMin < -20 || airMax > 60 || airMin >= airMax) {
+        fail("Range temperatura aria non valido: minimo minore del massimo (entro -20–60 °C).");
+        return;
+      }
+      if (humiMin < 0 || humiMax > 100 || humiMin >= humiMax) {
+        fail("Range umidità aria non valido: minimo minore del massimo (entro 0–100 %).");
+        return;
+      }
+      if (vpdMin < 0 || vpdMax > 10 || vpdMin >= vpdMax) {
+        fail("Range VPD non valido: minimo minore del massimo (entro 0–10 kPa).");
+        return;
+      }
       const eMin = eMinUS / 1000;
       const eMax = eMaxUS / 1000;
-      pendingThresholds = { tempMax: tMax, phMin: pMin, phMax: pMax, ecMin: eMin, ecMax: eMax };
+      pendingThresholds = { tempMax: tMax, phMin: pMin, phMax: pMax,
+        ecMin: eMin, ecMax: eMax, airMin: airMin, airMax: airMax,
+        humiMin: humiMin, humiMax: humiMax, vpdMin: vpdMin, vpdMax: vpdMax };
       markConfigSaved(['cfg-temp-max', 'cfg-ph-min', 'cfg-ph-max',
-                       'cfg-ec-min', 'cfg-ec-max']);
-      sendCommand({ action: "save_thresholds", tempMax: tMax, phMin: pMin, phMax: pMax, ecMin: eMin, ecMax: eMax });
+                       'cfg-ec-min', 'cfg-ec-max',
+                       'cfg-air-min', 'cfg-air-max', 'cfg-humi-min',
+                       'cfg-humi-max', 'cfg-vpd-min', 'cfg-vpd-max']);
+      sendCommand({ action: "save_thresholds", tempMax: tMax, phMin: pMin,
+        phMax: pMax, ecMin: eMin, ecMax: eMax, airMin: airMin,
+        airMax: airMax, humiMin: humiMin, humiMax: humiMax,
+        vpdMin: vpdMin, vpdMax: vpdMax });
       if (thStatus) {
         thStatus.style.color = 'var(--text-muted)';
         thStatus.innerText = 'Soglie inviate: in attesa di conferma dalla telemetria del firmware…';
