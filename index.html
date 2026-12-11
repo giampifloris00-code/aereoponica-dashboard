@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login EMQX + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: ec2bb40a1ca22a3056eb474f24ab25790b5b9a684b418e3939c0b2d99f4ec0f0
+     sha256 sorgente locale: 561fe142e535b471721e05d1472ec19c13c19775de0061f3acc499b9504aeb20
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -2752,6 +2752,7 @@
                          ageSec: null, stability: 'none',
                          stabilitySpreadUs: null, stabilitySamples: 0 };
     let ecPowerDirty = false;
+    let ecPowerSavedAt = 0;  // salvataggio EC in attesa di conferma telemetria
     const EC_POWER_SAFE_PINS = [13, 16, 17, 21, 22, 23, 26];
     const EC_POWER_STATE_LABELS = {
       disabled: 'disattivata', waiting: 'in attesa della prossima misura',
@@ -2761,6 +2762,101 @@
       waiting_pump: 'in attesa che la pompa di miscelazione si fermi'
     };
     let pendingThresholds = null;
+
+    // Modifiche config non ancora salvate (v1.5.3): su iOS il tap su una
+    // checkbox/select non mantiene document.activeElement, quindi la
+    // telemetria successiva (ogni ~2 s) annullava la scelta dell'utente
+    // prima del salvataggio (es. "Abilita lettura iControl" si
+    // deselezionava da sola). Qui ricordiamo valore modificato: la
+    // telemetria non lo sovrascrive finche' non viene salvato e poi
+    // confermato con lo stesso valore (o, dopo il salvataggio, finche'
+    // non scade una breve attesa: valori clampati/rifiutati dal firmware
+    // tornano cosi' a essere mostrati come sono davvero).
+    const CONFIG_DIRTY_IDS = [
+      'mqtt-host', 'mqtt-user', 'mqtt-pass', 'mqtt-enabled',
+      'mh-email', 'mh-pass', 'mh-enabled',
+      'cfg-temp-max', 'cfg-ph-min', 'cfg-ph-max', 'cfg-ec-min', 'cfg-ec-max',
+      'wl-pump-enabled', 'wl-pump-threshold', 'wl-pump-run',
+      'wl-pump-cooldown', 'wl-pump-mode',
+      'dn-day-hr', 'dn-night-hr', 'dn-day-sp', 'dn-day-pa',
+      'dn-night-sp', 'dn-night-pa',
+      'cfg-relay-logic', 'cfg-wifi-ssid', 'cfg-wifi-pass',
+      'cfg-pin-ph', 'cfg-pin-ec', 'cfg-pin-temp',
+      'calib-wl-min', 'calib-wl-max'
+    ];
+    const configDirtyValues = {};  // id -> {value, savedAt|null}
+    function configFieldValue(el) {
+      return el.type === 'checkbox' ? !!el.checked : String(el.value ?? '');
+    }
+    function isConfigDirtyId(id) {
+      return CONFIG_DIRTY_IDS.indexOf(id) >= 0 ||
+        /^prog-(name|spray|pause)-\d+$/.test(id) ||
+        /^cfg-valve-pin-\d+$/.test(id);
+    }
+    function markConfigDirty(el) {
+      if (!el || !el.id || !isConfigDirtyId(el.id)) return;
+      configDirtyValues[el.id] = { value: configFieldValue(el), savedAt: null };
+    }
+    function markConfigSaved(ids) {
+      (ids || []).forEach(id => {
+        const el = document.getElementById(id);
+        if (el) configDirtyValues[id] = { value: configFieldValue(el), savedAt: Date.now() };
+      });
+    }
+    function clearConfigDirty(ids) {
+      (ids || []).forEach(id => { delete configDirtyValues[id]; });
+    }
+    function configValuesEqual(a, b) {
+      if (typeof a === 'boolean' || typeof b === 'boolean') return !!a === !!b;
+      const na = Number(a), nb = Number(b);
+      if (String(a).trim() !== '' && String(b).trim() !== '' &&
+          isFinite(na) && isFinite(nb)) return Math.abs(na - nb) < 0.0001;
+      return String(a) === String(b);
+    }
+    // true se la telemetria puo' scrivere nel campo: nessun dirty, oppure
+    // conferma lo stesso valore (dirty consumato), oppure salvataggio
+    // senza conferma da oltre 10 s (clamp/rifiuto: mostra il vero).
+    function telemetryMayOverwrite(id, telemetryValue) {
+      const dirty = configDirtyValues[id];
+      if (!dirty) return true;
+      if (configValuesEqual(dirty.value, telemetryValue)) {
+        delete configDirtyValues[id];
+        return true;
+      }
+      if (dirty.savedAt && Date.now() - dirty.savedAt > 10000) {
+        delete configDirtyValues[id];
+        return true;
+      }
+      return false;
+    }
+    function applyTelemetryValue(id, val) {
+      const el = document.getElementById(id);
+      if (!el || val === undefined || val === null) return;
+      if (!telemetryMayOverwrite(id, val)) return;
+      if (document.activeElement !== el) el.value = val;
+    }
+    function applyTelemetryChecked(id, val) {
+      const el = document.getElementById(id);
+      if (!el || val === undefined) return;
+      if (!telemetryMayOverwrite(id, !!val)) return;
+      if (document.activeElement !== el) el.checked = !!val;
+    }
+    function initConfigDirtyTracking() {
+      // Delegazione: copre anche campi dinamici (prog-*, cfg-valve-pin-*).
+      ['input', 'change'].forEach(ev =>
+        document.addEventListener(ev, e => markConfigDirty(e.target), true));
+    }
+    // Dopo un rebuild innerHTML (griglie vasi/pin), ripristina le
+    // modifiche non salvate nei campi ricreati.
+    function restoreConfigDirtyValues() {
+      Object.keys(configDirtyValues).forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const v = configDirtyValues[id].value;
+        if (el.type === 'checkbox') el.checked = !!v;
+        else if (String(el.value) !== String(v)) el.value = v;
+      });
+    }
 
     function initChart() {
       // Offline / Access Point: Chart.js (CDN) puo' mancare. I grafici degradano,
@@ -3258,16 +3354,9 @@
         document.getElementById('mqtt-status').innerText =
           (data.mqtt_connected ? '🟢 ' : '⚪ ') + data.mqtt_status;
       }
-      const setMqttIfIdle = (id, val) => {
-        const el = document.getElementById(id);
-        if (el && val !== undefined && document.activeElement !== el) el.value = val;
-      };
-      setMqttIfIdle('mqtt-host', data.mqtt_host);
-      setMqttIfIdle('mqtt-user', data.mqtt_user);
-      if (data.mqtt_enabled !== undefined) {
-        const cb = document.getElementById('mqtt-enabled');
-        if (cb && document.activeElement !== cb) cb.checked = !!data.mqtt_enabled;
-      }
+      applyTelemetryValue('mqtt-host', data.mqtt_host);
+      applyTelemetryValue('mqtt-user', data.mqtt_user);
+      applyTelemetryChecked('mqtt-enabled', data.mqtt_enabled);
       if (data.mqtt_pass_set !== undefined) {
         document.getElementById('mqtt-pass').placeholder =
           data.mqtt_pass_set ? '•••••••• (salvata: lascia vuoto per mantenerla)' : 'password EMQX';
@@ -3305,8 +3394,7 @@
         document.getElementById('mh-device').innerText = data.mh_device
           ? data.mh_device + (data.mh_serial_tail ? ' (…' + data.mh_serial_tail + ')' : '')
           : '--';
-        const mhCb = document.getElementById('mh-enabled');
-        if (mhCb && document.activeElement !== mhCb) mhCb.checked = !!data.mh_enabled;
+        applyTelemetryChecked('mh-enabled', data.mh_enabled);
       }
       // Soglie allarme salvate sul firmware (th_*): popolano i campi cfg-* e
       // guidano gli allarmi visivi. EC in mS/cm nel protocollo, uS/cm in UI.
@@ -3321,10 +3409,7 @@
           ecMax: (data.th_ec_max !== undefined) ? Number(data.th_ec_max) : null
         };
         const setIfIdle = (id, val, dec) => {
-          const el = document.getElementById(id);
-          if (el && val !== null && isFinite(val) && document.activeElement !== el) {
-            el.value = val.toFixed(dec);
-          }
+          if (val !== null && isFinite(val)) applyTelemetryValue(id, val.toFixed(dec));
         };
         setIfIdle('cfg-temp-max', currentThresholds.tempMax, 1);
         setIfIdle('cfg-ph-min', currentThresholds.phMin, 1);
@@ -3423,6 +3508,26 @@
             ? null : Math.round(Number(data.ec_stability_spread_us)),
           stabilitySamples: Math.round(numOr(data.ec_stability_samples, 0))
         };
+        if (ecPowerDirty && ecPowerSavedAt) {
+          // Conferma: telemetria uguale al form, oppure attesa scaduta
+          // (valori clampati/rifiutati: torna a mostrare il vero).
+          const ecFormMatches =
+            document.getElementById('ec-power-enabled').checked === ecPowerState.enabled &&
+            document.getElementById('ec-power-type').value === (ecPowerState.activeHigh ? 'high' : 'low') &&
+            Number(document.getElementById('ec-power-pin').value) === ecPowerState.pin &&
+            Number(document.getElementById('ec-power-interval').value) === ecPowerState.intervalSec &&
+            Number(document.getElementById('ec-power-settle').value) === ecPowerState.settleSec &&
+            Number(document.getElementById('ec-power-ph-pause').value) === ecPowerState.phPauseSec;
+          if (ecFormMatches || Date.now() - ecPowerSavedAt > 10000) {
+            ecPowerDirty = false;
+            ecPowerSavedAt = 0;
+            const ecSt = document.getElementById('ec-power-status');
+            if (ecSt && ecFormMatches) {
+              ecSt.style.color = 'var(--accent-green)';
+              ecSt.innerText = '✓ Configurazione EC confermata dal firmware.';
+            }
+          }
+        }
         if (!ecPowerDirty) {
           const setEcIfIdle = (id, val) => {
             const el = document.getElementById(id);
@@ -3643,19 +3748,13 @@
       if (data.wlMin !== undefined) {
         const savedMinEl = document.getElementById('val-saved-wl-min');
         if (savedMinEl) savedMinEl.innerText = Math.round(data.wlMin);
-        if (!wlCalibInitialized && document.activeElement !== document.getElementById('calib-wl-min')) {
-          const minInput = document.getElementById('calib-wl-min');
-          if (minInput) minInput.value = Math.round(data.wlMin);
-        }
+        if (!wlCalibInitialized) applyTelemetryValue('calib-wl-min', Math.round(data.wlMin));
       }
 
       if (data.wlMax !== undefined) {
         const savedMaxEl = document.getElementById('val-saved-wl-max');
         if (savedMaxEl) savedMaxEl.innerText = Math.round(data.wlMax);
-        if (!wlCalibInitialized && document.activeElement !== document.getElementById('calib-wl-max')) {
-          const maxInput = document.getElementById('calib-wl-max');
-          if (maxInput) maxInput.value = Math.round(data.wlMax);
-        }
+        if (!wlCalibInitialized) applyTelemetryValue('calib-wl-max', Math.round(data.wlMax));
         const savedEl = document.getElementById('calib-wl-saved');
         if (savedEl && data.wlMin !== undefined) {
           savedEl.innerText = `${Math.round(data.wlMin)} → ${Math.round(data.wlMax)}`;
@@ -3673,10 +3772,7 @@
       }
 
       if (data.wlPumpEnabled !== undefined) {
-        const wlPumpEnabledEl = document.getElementById('wl-pump-enabled');
-        if (wlPumpEnabledEl && document.activeElement !== wlPumpEnabledEl) {
-          wlPumpEnabledEl.checked = !!data.wlPumpEnabled;
-        }
+        applyTelemetryChecked('wl-pump-enabled', data.wlPumpEnabled);
         const wlPumpPill = document.getElementById('wl-pump-status-pill');
         if (wlPumpPill) {
           wlPumpPill.innerText = data.wlPumpEnabled ? 'Attiva' : 'Disattivata';
@@ -3684,26 +3780,15 @@
         }
       }
 
-      if (data.wlPumpThreshold !== undefined) {
-        const thEl = document.getElementById('wl-pump-threshold');
-        if (thEl && document.activeElement !== thEl) thEl.value = data.wlPumpThreshold;
-      }
+      applyTelemetryValue('wl-pump-threshold', data.wlPumpThreshold);
 
-      if (data.wlPumpRunSec !== undefined) {
-        const runEl = document.getElementById('wl-pump-run');
-        if (runEl && document.activeElement !== runEl) runEl.value = data.wlPumpRunSec;
-      }
+      applyTelemetryValue('wl-pump-run', data.wlPumpRunSec);
 
-      if (data.wlPumpCooldownSec !== undefined) {
-        const cdEl = document.getElementById('wl-pump-cooldown');
-        if (cdEl && document.activeElement !== cdEl) cdEl.value = data.wlPumpCooldownSec;
-      }
+      applyTelemetryValue('wl-pump-cooldown', data.wlPumpCooldownSec);
 
       if (data.wlPumpMode !== undefined) {
-        const modeEl = document.getElementById('wl-pump-mode');
-        if (modeEl && document.activeElement !== modeEl) {
-          modeEl.value = (data.wlPumpMode === 'above') ? 'above' : 'below';
-        }
+        applyTelemetryValue('wl-pump-mode',
+          (data.wlPumpMode === 'above') ? 'above' : 'below');
         const modeLiveEl = document.getElementById('wl-pump-live-mode');
         if (modeLiveEl) {
           modeLiveEl.innerText = (data.wlPumpMode === 'above') ? 'Sopra soglia' : 'Sotto soglia';
@@ -3740,10 +3825,7 @@
       }
 
       if (data.relay_active_low !== undefined) {
-        const rSelect = document.getElementById('cfg-relay-logic');
-        if (rSelect && document.activeElement !== rSelect) {
-          rSelect.value = data.relay_active_low ? 'low' : 'high';
-        }
+        applyTelemetryValue('cfg-relay-logic', data.relay_active_low ? 'low' : 'high');
       }
 
       if (data.pots && Array.isArray(data.pots)) {
@@ -3758,12 +3840,12 @@
           var tStr = data.cur_time || '--:--';
           dnBadge.innerText = (data.is_day ? '☀️ Giorno ' : '🌙 Notte ') + tStr;
         }
-        var dHr = document.getElementById('dn-day-hr'); if (dHr && document.activeElement !== dHr) dHr.value = data.dn_d_hr;
-        var nHr = document.getElementById('dn-night-hr'); if (nHr && document.activeElement !== nHr) nHr.value = data.dn_n_hr;
-        var dSp = document.getElementById('dn-day-sp'); if (dSp && document.activeElement !== dSp) dSp.value = data.dn_d_sp;
-        var dPa = document.getElementById('dn-day-pa'); if (dPa && document.activeElement !== dPa) dPa.value = data.dn_d_pa;
-        var nSp = document.getElementById('dn-night-sp'); if (nSp && document.activeElement !== nSp) nSp.value = data.dn_n_sp;
-        var nPa = document.getElementById('dn-night-pa'); if (nPa && document.activeElement !== nPa) nPa.value = data.dn_n_pa;
+        applyTelemetryValue('dn-day-hr', data.dn_d_hr);
+        applyTelemetryValue('dn-night-hr', data.dn_n_hr);
+        applyTelemetryValue('dn-day-sp', data.dn_d_sp);
+        applyTelemetryValue('dn-day-pa', data.dn_d_pa);
+        applyTelemetryValue('dn-night-sp', data.dn_n_sp);
+        applyTelemetryValue('dn-night-pa', data.dn_n_pa);
       }
       if (data.mist_phase !== undefined) {
         var mistPill = document.getElementById('mist-status-pill');
@@ -3806,13 +3888,13 @@
 
       const storedSsid = data.stored_ssid || data.ssid;
       const ssidInput = document.getElementById('cfg-wifi-ssid');
-      if (storedSsid && ssidInput && document.activeElement !== ssidInput) {
-        if (!ssidInput.value) ssidInput.value = storedSsid;
+      if (storedSsid && ssidInput && !ssidInput.value) {
+        applyTelemetryValue('cfg-wifi-ssid', storedSsid);
       }
 
-      if (data.pin_ph && document.getElementById('cfg-pin-ph')) document.getElementById('cfg-pin-ph').value = data.pin_ph;
-      if (data.pin_ec && document.getElementById('cfg-pin-ec')) document.getElementById('cfg-pin-ec').value = data.pin_ec;
-      if (data.pin_temp && document.getElementById('cfg-pin-temp')) document.getElementById('cfg-pin-temp').value = data.pin_temp;
+      if (data.pin_ph) applyTelemetryValue('cfg-pin-ph', data.pin_ph);
+      if (data.pin_ec) applyTelemetryValue('cfg-pin-ec', data.pin_ec);
+      if (data.pin_temp) applyTelemetryValue('cfg-pin-temp', data.pin_temp);
 
       if (data.extra_sensors && Array.isArray(data.extra_sensors)) {
         renderExtraSensorsList(data.extra_sensors);
@@ -3919,6 +4001,7 @@
         rebuildImpiantoGrid(pots);
         rebuildProgGrid(pots);
         rebuildConfigValves(pots);
+        restoreConfigDirtyValues();
       }
 
       pots.forEach((pot, idx) => {
@@ -3955,15 +4038,9 @@
 
         if (progPin && pot.pin !== undefined) progPin.innerText = `GPIO ${pot.pin}`;
         if (progAuto) progAuto.checked = !!pot.auto;
-        if (progSpray && document.activeElement !== progSpray && pot.spraySec !== undefined) {
-          progSpray.value = pot.spraySec;
-        }
-        if (progPause && document.activeElement !== progPause && pot.pauseSec !== undefined) {
-          progPause.value = pot.pauseSec;
-        }
-        if (progName && document.activeElement !== progName && pot.name) {
-          progName.value = pot.name;
-        }
+        if (progSpray) applyTelemetryValue(progSpray.id, pot.spraySec);
+        if (progPause) applyTelemetryValue(progPause.id, pot.pauseSec);
+        if (progName && pot.name) applyTelemetryValue(progName.id, pot.name);
       });
     }
 
@@ -4199,6 +4276,8 @@
       const relayLogic = document.getElementById('cfg-relay-logic').value;
       const relayActiveLow = (relayLogic === 'low');
 
+      markConfigSaved(['cfg-relay-logic'].concat(
+        pins.map(pin => 'cfg-valve-pin-' + pin.pot)));
       sendCommand({
         action: "save_valve_pins",
         pins: pins,
@@ -4268,6 +4347,8 @@
       const pauseEl = document.getElementById(`prog-pause-${potIndex}`);
       if (sprayEl && pauseEl) {
         // Solo pompe: tempi individuali propri.
+        markConfigSaved([`prog-name-${potIndex}`, `prog-spray-${potIndex}`,
+                         `prog-pause-${potIndex}`]);
         sendCommand({ action: "set_pot_config", pot: potIndex,
                       spraySec: parseInt(sprayEl.value, 10),
                       pauseSec: parseInt(pauseEl.value, 10), name: name });
@@ -4275,6 +4356,7 @@
       } else {
         // Vasi: solo nome. I tempi sono quelli comuni giorno/notte e
         // non vengono inviati, cosi' non si ricrea il vecchio conflitto.
+        markConfigSaved([`prog-name-${potIndex}`]);
         sendCommand({ action: "set_pot_config", pot: potIndex, name: name });
         alert(`Nome vaso ${potIndex} salvato! I tempi restano quelli comuni giorno/notte.`);
       }
@@ -4431,6 +4513,7 @@
         return;
       }
 
+      markConfigSaved(['calib-wl-min', 'calib-wl-max']);
       sendCommand({ action: "calibrate_water_level", min: minVal, max: maxVal });
       wlCalibInitialized = true;
       alert(`Calibrazione livello acqua salvata! ADC vuoto: ${minVal} | ADC pieno: ${maxVal}`);
@@ -4438,6 +4521,7 @@
 
     function resetWaterLevelCalib() {
       if (confirm("Vuoi ripristinare la calibrazione di fabbrica del livello acqua (0 - 3200 ADC)?")) {
+        clearConfigDirty(['calib-wl-min', 'calib-wl-max']);
         sendCommand({ action: "calibrate_water_level", min: 0, max: 3200 });
         const minInput = document.getElementById('calib-wl-min');
         const maxInput = document.getElementById('calib-wl-max');
@@ -4473,6 +4557,8 @@
         return;
       }
 
+      markConfigSaved(['wl-pump-enabled', 'wl-pump-threshold', 'wl-pump-run',
+                       'wl-pump-cooldown', 'wl-pump-mode']);
       sendCommand({
         action: "set_water_pump_auto",
         enabled: enabled,
@@ -4516,6 +4602,8 @@
         alert('Spruzzo 1-3600 s, pausa 5-86400 s per entrambe le fasce.');
         return;
       }
+      markConfigSaved(['dn-day-hr', 'dn-night-hr', 'dn-day-sp', 'dn-day-pa',
+                       'dn-night-sp', 'dn-night-pa']);
       sendCommand({
         action: 'save_mist_schedule',
         dayHour: dHr,
@@ -4554,6 +4642,8 @@
       const eMin = eMinUS / 1000;
       const eMax = eMaxUS / 1000;
       pendingThresholds = { tempMax: tMax, phMin: pMin, phMax: pMax, ecMin: eMin, ecMax: eMax };
+      markConfigSaved(['cfg-temp-max', 'cfg-ph-min', 'cfg-ph-max',
+                       'cfg-ec-min', 'cfg-ec-max']);
       sendCommand({ action: "save_thresholds", tempMax: tMax, phMin: pMin, phMax: pMax, ecMin: eMin, ecMax: eMax });
       if (thStatus) {
         thStatus.style.color = 'var(--text-muted)';
@@ -4578,6 +4668,7 @@
 
     function markEcPowerDirty() {
       ecPowerDirty = true;
+      ecPowerSavedAt = 0;
       const st = document.getElementById('ec-power-status');
       if (st) {
         st.style.color = 'var(--text-muted)';
@@ -4634,7 +4725,8 @@
           return;
         }
       }
-      ecPowerDirty = false;
+      ecPowerDirty = true;  // resta protetto finche' la telemetria conferma
+      ecPowerSavedAt = Date.now();
       sendCommand({ action: "save_ec_power_config", enabled: enabled,
                     activeHigh: activeHigh, pin: pin,
                     intervalSec: intervalSec, settleSec: settleSec,
@@ -4654,6 +4746,7 @@
         alert("Per abilitare l'accesso remoto servono host e utente EMQX.");
         return;
       }
+      markConfigSaved(['mqtt-host', 'mqtt-user', 'mqtt-enabled']);
       sendCommand({ action: "save_mqtt_config", host: host, user: user, pass: passEl.value, enabled: enabled });
       passEl.value = '';  // non lasciare la password nel campo
       document.getElementById('mqtt-status').innerText = 'Configurazione inviata all\'ESP32...';
@@ -4665,6 +4758,7 @@
         document.getElementById('mqtt-pass').value = '';
         document.getElementById('mqtt-user').value = '';
         document.getElementById('mqtt-enabled').checked = false;
+        clearConfigDirty(['mqtt-host', 'mqtt-user', 'mqtt-pass', 'mqtt-enabled']);
       }
     }
 
@@ -4676,6 +4770,7 @@
         alert("Per abilitare la lettura iControl serve l'email MarsPro.");
         return;
       }
+      markConfigSaved(['mh-email', 'mh-enabled']);
       sendCommand({ action: "save_mh_config", email: email, pass: passEl.value, enabled: enabled });
       passEl.value = '';  // non lasciare la password nel campo
       document.getElementById('mh-status').innerText = 'Configurazione inviata all\'ESP32...';
@@ -4687,6 +4782,7 @@
         document.getElementById('mh-pass').value = '';
         document.getElementById('mh-email').value = '';
         document.getElementById('mh-enabled').checked = false;
+        clearConfigDirty(['mh-email', 'mh-pass', 'mh-enabled']);
       }
     }
 
@@ -4749,6 +4845,7 @@
         alert("Inserisci un SSID valido per la rete Wi-Fi!");
         return;
       }
+      markConfigSaved(['cfg-wifi-ssid']);
       sendCommand({ action: "save_wifi_config", ssid: ssid, pass: pass });
       if (rebootNow) {
         alert(`Credenziali Wi-Fi per "${ssid}" inviate all'ESP32!\nRiavvio in corso...`);
@@ -4768,6 +4865,7 @@
         return;
       }
 
+      markConfigSaved(['cfg-pin-ph', 'cfg-pin-ec', 'cfg-pin-temp']);
       sendCommand({ action: "save_pin_config", pin_ph: phPin, pin_ec: ecPin, pin_temp: tmpPin });
       if (confirm("Mappatura pin salvata in memoria NVS!\n\nVuoi riavviare subito l'ESP32 per riconfigurare i pin hardware?")) {
         sendCommand({ action: "reboot_esp32" });
@@ -4900,6 +4998,7 @@
       });
       // Prima la connessione (dati/comandi), poi i grafici: un problema
       // con Chart.js/offline non deve mai bloccare la dashboard.
+      initConfigDirtyTracking();
       connectWebSocket();
       try { initChart(); } catch (e) { console.warn('Grafici non inizializzati:', e); }
     });
