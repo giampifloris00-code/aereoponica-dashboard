@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login EMQX + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: 7df5aba11184dafb9d55c7b4d2c468f326f10437e4c083bdaa15089381be1aef
+     sha256 sorgente locale: 8d17bc38290b723b26227996e0f44b79c1a7f94ba5e051c52f126c9bed8f12ce
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -3744,6 +3744,8 @@
         let meta = data.mh_status || '';
         if (data.mh_device) meta += ' · ' + data.mh_device +
           (data.mh_serial_tail ? ' (…' + data.mh_serial_tail + ')' : '');
+        if (data.mh_climate_source === 'live') meta += ' · clima live dal controller';
+        else if (data.mh_climate_source === 'rest') meta += ' · clima da storico cloud';
         if (data.mh_data_time) meta += ' · dato delle ' + data.mh_data_time;
         if (data.mh_age_sec !== undefined && data.mh_age_sec >= 0) {
           const ageMin = Math.round(data.mh_age_sec / 60);
