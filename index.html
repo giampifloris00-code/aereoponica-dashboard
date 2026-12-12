@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login EMQX + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: 7e87b7bc7cb1eeb7b113deb4ff57caca0de4384c6b1ec2ed230f80db6d5bcd8b
+     sha256 sorgente locale: 63ac6bb750b844959e0e79df637d465bbd5bae827ef4e31b030672a93ee3e691
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -839,6 +839,7 @@
       <button class="tab-btn active" onclick="switchTab('dashboard')">📊 Dashboard</button>
       <button class="tab-btn" onclick="switchTab('impianto')">🚰 Impianto</button>
       <button class="tab-btn" onclick="switchTab('programmazione')">⏱️ Programmazione</button>
+      <button class="tab-btn" onclick="switchTab('icontrol')">🌡️ iControl</button>
       <button class="tab-btn" onclick="switchTab('grafici')">📈 Grafici</button>
       <button class="tab-btn" onclick="switchTab('calibrazione')">🧪 Calibrazione</button>
       <button class="tab-btn" onclick="switchTab('configurazione')">⚙️ Configurazione</button>
@@ -883,70 +884,6 @@
             <span id="wl-raw-label">ADC: ---</span>
             <span>100%</span>
           </div>
-        </div>
-      </div>
-
-      <!-- CLIMA MARS HYDRO iCONTROL (sola lettura, v1.5.0) -->
-      <div class="card" id="mh-climate-card" style="margin-bottom: 25px; --card-accent: var(--accent-green);">
-        <div class="card-header">
-          <span class="card-title">🌡️ Clima iControl (Mars Hydro)</span>
-          <span class="indicator-pill" id="mh-pill">Non configurato</span>
-          <span class="indicator-pill" id="mh-alarm-pill">Allarmi clima: --</span>
-        </div>
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-top: 10px;">
-          <div><div style="color: var(--text-muted); font-size: 0.8rem;">Temperatura aria</div>
-            <b style="font-size: 1.5rem;" id="mh-temp">--</b> <span>°C</span></div>
-          <div><div style="color: var(--text-muted); font-size: 0.8rem;">Umidità aria</div>
-            <b style="font-size: 1.5rem;" id="mh-humi">--</b> <span>%</span></div>
-          <div><div style="color: var(--text-muted); font-size: 0.8rem;">VPD</div>
-            <b style="font-size: 1.5rem;" id="mh-vpd">--</b> <span>kPa</span></div>
-          <div><div style="color: var(--text-muted); font-size: 0.8rem;">CO₂</div>
-            <b style="font-size: 1.5rem;" id="mh-co2">--</b> <span>ppm</span></div>
-          <div><div style="color: var(--text-muted); font-size: 0.8rem;">PPFD</div>
-            <b style="font-size: 1.5rem;" id="mh-ppfd">--</b> <span>µmol/m²/s</span></div>
-          <div><div style="color: var(--text-muted); font-size: 0.8rem;">Substrato T / umidità / EC</div>
-            <b style="font-size: 1.1rem;" id="mh-soil">--</b></div>
-        </div>
-        <div id="mh-alarm-banner" style="display:none; margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.45); color: #fca5a5; font-weight: 600;"></div>
-        <div id="mh-meta" style="color: var(--text-muted); font-size: 0.83rem; margin-top: 10px;">
-          Sola lettura dal cloud MarsPro: configura email e password in Configurazione → Mars Hydro iControl.
-        </div>
-      </div>
-
-      <!-- ATTUATORI iCONTROL (v1.7.0, CA pinnata, comandi manuali) -->
-      <div class="card" id="mh-act-card" style="margin-bottom: 25px; --card-accent: var(--accent-blue);">
-        <div class="card-header">
-          <span class="card-title">💡 Attuatori iControl (luce e deumidificatore)</span>
-          <span class="indicator-pill" id="mh-act-pill">In attesa</span>
-        </div>
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-top: 10px;">
-          <div>
-            <div style="color: var(--text-muted); font-size: 0.8rem;">Luce</div>
-            <b style="font-size: 1.3rem;" id="mh-act-light">--</b>
-            <div style="display:flex; gap:8px; margin-top:8px;">
-              <button class="btn btn-primary" id="mh-light-on" onclick="mhActuatorCmd('light',1)">Accendi</button>
-              <button class="btn btn-outline" id="mh-light-off" onclick="mhActuatorCmd('light',0)">Spegni</button>
-            </div>
-            <div style="margin-top:10px;">
-              <label for="mh-light-level">Dimmer <b id="mh-light-level-val">50</b>%</label>
-              <input type="range" id="mh-light-level" min="10" max="100" step="1" value="50"
-                     style="width:100%;" oninput="document.getElementById('mh-light-level-val').innerText=this.value">
-              <button class="btn btn-outline" id="mh-light-level-btn" onclick="mhActuatorCmd('light',2)">Applica dimmer</button>
-            </div>
-          </div>
-          <div>
-            <div style="color: var(--text-muted); font-size: 0.8rem;">Deumidificatore</div>
-            <b style="font-size: 1.3rem;" id="mh-act-dehum">--</b>
-            <div style="display:flex; gap:8px; margin-top:8px;">
-              <button class="btn btn-primary" id="mh-dehum-on" onclick="mhActuatorCmd('dehumidifier',1)">Accendi</button>
-              <button class="btn btn-outline" id="mh-dehum-off" onclick="mhActuatorCmd('dehumidifier',0)">Spegni</button>
-            </div>
-          </div>
-        </div>
-        <div id="mh-act-meta" style="color: var(--text-muted); font-size: 0.83rem; margin-top: 10px;">
-          Comandi manuali via cloud MarsPro verificato. Attenzione: un comando passa
-          l'attuatore in <b>Manuale</b>; timer/programma restano salvati ma inattivi
-          finché non li riattivi dall'app MarsPro.
         </div>
       </div>
 
@@ -1152,6 +1089,222 @@
         <div class="pots-grid" id="prog-pump-mix-grid"></div>
       </div>
     </div>
+
+    <!-- SCHEDA iCONTROL DEDICATA (v1.8.0) -->
+    <div id="tab-icontrol" class="tab-pane">
+      <!-- CLIMA MARS HYDRO iCONTROL (sola lettura, v1.5.0) -->
+      <div class="card" id="mh-climate-card" style="margin-bottom: 25px; --card-accent: var(--accent-green);">
+        <div class="card-header">
+          <span class="card-title">🌡️ Clima iControl (Mars Hydro)</span>
+          <span class="indicator-pill" id="mh-pill">Non configurato</span>
+          <span class="indicator-pill" id="mh-alarm-pill">Allarmi clima: --</span>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-top: 10px;">
+          <div><div style="color: var(--text-muted); font-size: 0.8rem;">Temperatura aria</div>
+            <b style="font-size: 1.5rem;" id="mh-temp">--</b> <span>°C</span></div>
+          <div><div style="color: var(--text-muted); font-size: 0.8rem;">Umidità aria</div>
+            <b style="font-size: 1.5rem;" id="mh-humi">--</b> <span>%</span></div>
+          <div><div style="color: var(--text-muted); font-size: 0.8rem;">VPD</div>
+            <b style="font-size: 1.5rem;" id="mh-vpd">--</b> <span>kPa</span></div>
+          <div><div style="color: var(--text-muted); font-size: 0.8rem;">CO₂</div>
+            <b style="font-size: 1.5rem;" id="mh-co2">--</b> <span>ppm</span></div>
+          <div><div style="color: var(--text-muted); font-size: 0.8rem;">PPFD</div>
+            <b style="font-size: 1.5rem;" id="mh-ppfd">--</b> <span>µmol/m²/s</span></div>
+          <div><div style="color: var(--text-muted); font-size: 0.8rem;">Substrato T / umidità / EC</div>
+            <b style="font-size: 1.1rem;" id="mh-soil">--</b></div>
+        </div>
+        <div id="mh-alarm-banner" style="display:none; margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.45); color: #fca5a5; font-weight: 600;"></div>
+        <div id="mh-meta" style="color: var(--text-muted); font-size: 0.83rem; margin-top: 10px;">
+          Dal cloud MarsPro: credenziali e impostazioni in questa pagina iControl.
+        </div>
+      </div>
+
+      <!-- ATTUATORI iCONTROL (v1.7.0, CA pinnata, comandi manuali) -->
+      <div class="card" id="mh-act-card" style="margin-bottom: 25px; --card-accent: var(--accent-blue);">
+        <div class="card-header">
+          <span class="card-title">💡 Attuatori iControl (luce e deumidificatore)</span>
+          <span class="indicator-pill" id="mh-act-pill">In attesa</span>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-top: 10px;">
+          <div>
+            <div style="color: var(--text-muted); font-size: 0.8rem;">Luce</div>
+            <b style="font-size: 1.3rem;" id="mh-act-light">--</b>
+            <div style="display:flex; gap:8px; margin-top:8px;">
+              <button class="btn btn-primary" id="mh-light-on" onclick="mhActuatorCmd('light',1)">Accendi</button>
+              <button class="btn btn-outline" id="mh-light-off" onclick="mhActuatorCmd('light',0)">Spegni</button>
+            </div>
+            <div style="margin-top:10px;">
+              <label for="mh-light-level">Dimmer <b id="mh-light-level-val">50</b>%</label>
+              <input type="range" id="mh-light-level" min="10" max="100" step="1" value="50"
+                     style="width:100%;" oninput="document.getElementById('mh-light-level-val').innerText=this.value">
+              <button class="btn btn-outline" id="mh-light-level-btn" onclick="mhActuatorCmd('light',2)">Applica dimmer</button>
+            </div>
+          </div>
+          <div>
+            <div style="color: var(--text-muted); font-size: 0.8rem;">Deumidificatore</div>
+            <b style="font-size: 1.3rem;" id="mh-act-dehum">--</b>
+            <div style="display:flex; gap:8px; margin-top:8px;">
+              <button class="btn btn-primary" id="mh-dehum-on" onclick="mhActuatorCmd('dehumidifier',1)">Accendi</button>
+              <button class="btn btn-outline" id="mh-dehum-off" onclick="mhActuatorCmd('dehumidifier',0)">Spegni</button>
+            </div>
+            <div id="mh-dehum-alarm" style="display:none; margin-top:8px; padding:8px 10px; border-radius:8px; background:rgba(239,68,68,.12); border:1px solid rgba(239,68,68,.45); color:#fca5a5; font-weight:600;">⚠️ Vaschetta deumidificatore piena: svuotala.</div>
+          </div>
+        </div>
+        <div id="mh-act-meta" style="color: var(--text-muted); font-size: 0.83rem; margin-top: 10px;">
+          Comandi manuali via cloud MarsPro verificato: un comando passa
+          l'attuatore in <b>Manuale</b>. Modalità, timer e programmi si
+          modificano nelle card Impostazioni qui sotto.
+        </div>
+      </div>
+
+
+      <!-- IMPOSTAZIONI LUCE iCONTROL (v1.8.0) -->
+      <div class="card" style="margin-bottom: 25px; --card-accent: var(--accent-amber);">
+        <div class="card-header">
+          <span class="card-title">💡 Impostazioni Luce iControl</span>
+          <span class="indicator-pill" id="mh-cfg-pill">Config: --</span>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin-top:10px;">
+          <div class="form-group"><label>Modalità luce</label>
+            <select id="mhcfg-light-mode" class="form-input">
+              <option value="-1">Manuale</option>
+              <option value="1">Timer · Dimmer</option>
+              <option value="12">Timer · PPFD</option>
+            </select></div>
+          <div class="form-group"><label>Dimmer manuale (%)</label>
+            <input type="number" id="mhcfg-light-mlevel" class="form-input" min="10" max="100" step="1"></div>
+          <div class="form-group"><label>Protezione calore: dimmer sopra (°C, vuoto = off)</label>
+            <input type="number" id="mhcfg-light-darktemp" class="form-input" min="10" max="60" step="1" placeholder="off"></div>
+          <div class="form-group"><label>Protezione calore: spegni sopra (°C, vuoto = off)</label>
+            <input type="number" id="mhcfg-light-offtemp" class="form-input" min="10" max="70" step="1" placeholder="off"></div>
+          <div class="form-group"><label>PPFD: dimmer minimo (%)</label>
+            <input type="number" id="mhcfg-light-ppfdmin" class="form-input" min="10" max="100" step="1"></div>
+          <div class="form-group"><label>PPFD: dimmer massimo (%)</label>
+            <input type="number" id="mhcfg-light-ppfdmax" class="form-input" min="10" max="100" step="1"></div>
+        </div>
+        <button class="btn btn-primary" id="mhcfg-light-save" onclick="mhSaveLightSettings()">💾 Salva impostazioni luce</button>
+        <div style="color:var(--text-muted); font-size:.83rem; margin-top:8px;">
+          Cambiare modalità non cancella timer/programmi: restano salvati nel
+          controller. Protezione calore: al superamento della prima soglia la
+          luce si attenua, alla seconda si spegne.
+        </div>
+        <h4 style="margin:18px 0 8px;">⏱️ Periodi Timer · Dimmer (alba/tramonto = dissolvenza)</h4>
+        <div id="mhcfg-light-time-periods"></div>
+        <h4 style="margin:18px 0 8px;">☀️ Periodi Timer · PPFD (richiede sensore PPFD)</h4>
+        <div id="mhcfg-light-ppfd-periods"></div>
+      </div>
+
+      <!-- IMPOSTAZIONI DEUMIDIFICATORE iCONTROL (v1.8.0) -->
+      <div class="card" style="margin-bottom: 25px; --card-accent: var(--accent-blue);">
+        <div class="card-header"><span class="card-title">💧 Impostazioni Deumidificatore iControl</span></div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin-top:10px;">
+          <div class="form-group"><label>Modalità deumidificatore</label>
+            <select id="mhcfg-dehum-mode" class="form-input">
+              <option value="-1">Manuale</option>
+              <option value="4">Ambientale (target umidità)</option>
+            </select></div>
+          <div class="form-group"><label>Livello</label>
+            <select id="mhcfg-dehum-mlevel" class="form-input">
+              <option value="-1">Basso</option>
+              <option value="1">Alto</option>
+            </select></div>
+        </div>
+        <button class="btn btn-primary" id="mhcfg-dehum-save" onclick="mhSaveDehumSettings()">💾 Salva impostazioni deumidificatore</button>
+        <div id="mhcfg-dehum-note" style="color:var(--text-muted); font-size:.83rem; margin-top:8px;">
+          In Ambientale il controller regola sul target umidità giorno/notte qui sotto.
+          Eventuali modalità Timer/Ciclo impostate dal dispositivo sono mostrate
+          nello stato ma si modificano solo dal dispositivo/app: il protocollo
+          verificato per il deumidificatore copre Manuale e Ambientale.
+        </div>
+        <div id="mhcfg-dehum-time-wrap" style="display:none;">
+          <h4 style="margin:18px 0 8px;">⏱️ Periodi timer deumidificatore (sola lettura)</h4>
+          <div id="mhcfg-dehum-time-periods"></div>
+        </div>
+      </div>
+
+      <!-- TARGET CLIMA iCONTROL (v1.8.0) -->
+      <div class="card" style="margin-bottom: 25px; --card-accent: var(--accent-green);">
+        <div class="card-header"><span class="card-title">🎯 Target Clima iControl (giorno / notte)</span></div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-top:10px;">
+          <div class="form-group"><label>Finestra giorno: inizio</label>
+            <input type="time" id="mhcfg-day-start" class="form-input"></div>
+          <div class="form-group"><label>Finestra giorno: fine</label>
+            <input type="time" id="mhcfg-day-end" class="form-input"></div>
+        </div>
+        <button class="btn btn-outline" id="mhcfg-daytime-save" onclick="mhSaveDayTime()">💾 Salva finestra giorno</button>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-top:14px;">
+          <div class="form-group"><label>Temp. giorno (°C)</label><input type="number" id="mhcfg-tgt-temp-day" class="form-input" min="0" max="50" step="1"></div>
+          <div class="form-group"><label>Temp. notte (°C)</label><input type="number" id="mhcfg-tgt-temp-night" class="form-input" min="0" max="50" step="1"></div>
+          <div class="form-group"><label>Temp. isteresi (±°C)</label><input type="number" id="mhcfg-tgt-temp-dead" class="form-input" min="0" max="100" step="1"></div>
+          <div class="form-group"><label>Umidità giorno (%)</label><input type="number" id="mhcfg-tgt-humi-day" class="form-input" min="0" max="100" step="1"></div>
+          <div class="form-group"><label>Umidità notte (%)</label><input type="number" id="mhcfg-tgt-humi-night" class="form-input" min="0" max="100" step="1"></div>
+          <div class="form-group"><label>Umidità isteresi (±%)</label><input type="number" id="mhcfg-tgt-humi-dead" class="form-input" min="0" max="100" step="1"></div>
+          <div class="form-group"><label>CO₂ giorno (ppm)</label><input type="number" id="mhcfg-tgt-co2-day" class="form-input" min="0" max="5000" step="1"></div>
+          <div class="form-group"><label>CO₂ notte (ppm)</label><input type="number" id="mhcfg-tgt-co2-night" class="form-input" min="0" max="5000" step="1"></div>
+          <div class="form-group"><label>CO₂ isteresi (±ppm)</label><input type="number" id="mhcfg-tgt-co2-dead" class="form-input" min="0" max="5000" step="1"></div>
+        </div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button class="btn btn-primary" id="mhcfg-tgt-temp-save" onclick="mhSaveTarget('temp')">💾 Target temperatura</button>
+          <button class="btn btn-primary" id="mhcfg-tgt-humi-save" onclick="mhSaveTarget('humi')">💾 Target umidità</button>
+          <button class="btn btn-primary" id="mhcfg-tgt-co2-save" onclick="mhSaveTarget('co2')">💾 Target CO₂</button>
+        </div>
+        <div style="color:var(--text-muted); font-size:.83rem; margin-top:8px;">
+          I target guidano le modalità Ambientali del controller. Non esiste un
+          target VPD nel dispositivo: il VPD ha solo la banda di allarme qui sotto.
+        </div>
+      </div>
+
+      <!-- ALLARMI DISPOSITIVO iCONTROL (v1.8.0) -->
+      <div class="card" style="margin-bottom: 25px; --card-accent: var(--accent-red, #ef4444);">
+        <div class="card-header"><span class="card-title">🚨 Bande Allarme iControl (dispositivo)</span></div>
+        <div id="mhcfg-alarm-rows" style="margin-top:10px;"></div>
+        <div style="color:var(--text-muted); font-size:.83rem; margin-top:8px;">
+          Fuori banda il controller registra un allarme nell'app MarsPro.
+          Diverse dalle soglie allarme di questa dashboard (Configurazione).
+        </div>
+      </div>
+
+      <!-- SISTEMA iCONTROL SOLA LETTURA (v1.8.0) -->
+      <div class="card" style="margin-bottom: 25px;">
+        <div class="card-header"><span class="card-title">🖥️ Sistema iControl (sola lettura)</span></div>
+        <div class="stat-row"><span>Spegnimento schermo:</span><b id="mhcfg-sys-scroff">--</b></div>
+        <div class="stat-row"><span>Suono allarmi:</span><b id="mhcfg-sys-tone">--</b></div>
+        <div class="stat-row"><span>Formato ora:</span><b id="mhcfg-sys-hour">--</b></div>
+        <div style="color:var(--text-muted); font-size:.83rem; margin-top:8px;">
+          Impostazioni di sistema e calibrazione sensori del controller si
+          modificano solo dal dispositivo fisico/app: il protocollo verificato
+          non documenta una scrittura sicura di queste sezioni.
+        </div>
+      </div>
+      <!-- 9. MARS HYDRO iCONTROL SOLA LETTURA (locale; da remoto solo finestra sicura) -->
+      <div class="card" style="margin-top: 20px;">
+        <div class="card-header"><span class="card-title">🔐 Account MarsPro iControl</span></div>
+        <div class="stat-row"><span>Stato:</span><b id="mh-status">--</b></div>
+        <div class="stat-row"><span>Controller:</span><b id="mh-device">--</b></div>
+        <p style="color: var(--text-muted); font-size: 0.85rem; margin: 10px 0;">
+          Clima, attuatori e impostazioni dell'iControl in questa pagina,
+          via cloud <b>MarsPro</b> (integrazione non ufficiale, certificato
+          verificato). Il dato cloud si aggiorna circa ogni 5 minuti. Email e
+          password MarsPro vengono salvate solo nella memoria dell'ESP32, non
+          vengono mai mostrate. Si impostano da questa dashboard locale,
+          oppure da quella remota solo dentro una <b>finestra sicura di
+          15 minuti</b> che si chiude da sola (e subito dopo il salvataggio).
+          Lascia la password vuota per mantenere quella già salvata.
+        </p>
+        <div class="form-group"><label>Email account MarsPro:</label>
+          <input type="email" id="mh-email" class="form-input" placeholder="email MarsPro" autocomplete="off"></div>
+        <div class="form-group"><label>Password MarsPro:</label>
+          <input type="password" id="mh-pass" class="form-input" placeholder="••••••••" autocomplete="off"></div>
+        <div class="form-group"><label style="display: flex; align-items: center; gap: 8px;">
+          <input type="checkbox" id="mh-enabled"> Abilita iControl (clima, attuatori, impostazioni)</label></div>
+        <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+          <button class="btn btn-primary" id="btn-save-mh" onclick="saveMhConfig()">💾 Salva e Collega</button>
+          <button class="btn btn-outline" id="btn-clear-mh" onclick="clearMhConfig()">🗑️ Rimuovi Credenziali</button>
+        </div>
+      </div>
+
+    </div>
+
     <!-- SCHEDA 4: GRAFICI -->
     <div id="tab-grafici" class="tab-pane">
       <div class="chart-container">
@@ -1833,34 +1986,6 @@
         <div style="display: flex; gap: 12px; flex-wrap: wrap;">
           <button class="btn btn-primary" onclick="saveMqttConfig()">💾 Salva e Collega</button>
           <button class="btn btn-outline" onclick="clearMqttConfig()">🗑️ Rimuovi Credenziali</button>
-        </div>
-      </div>
-
-      <!-- 9. MARS HYDRO iCONTROL SOLA LETTURA (locale; da remoto solo finestra sicura) -->
-      <div class="card" style="margin-top: 20px;">
-        <div class="card-header"><span class="card-title">🌡️ Mars Hydro iControl (sola lettura)</span></div>
-        <div class="stat-row"><span>Stato:</span><b id="mh-status">--</b></div>
-        <div class="stat-row"><span>Controller:</span><b id="mh-device">--</b></div>
-        <p style="color: var(--text-muted); font-size: 0.85rem; margin: 10px 0;">
-          Mostra temperatura, umidità, VPD, CO₂, PPFD e substrato dell'iControl
-          nella card Clima, leggendo il cloud <b>MarsPro</b> (integrazione non
-          ufficiale, <b>sola lettura</b>: nessun comando verso iControl, luci o
-          ventole). Il dato cloud si aggiorna circa ogni 5 minuti. Email e
-          password MarsPro vengono salvate solo nella memoria dell'ESP32, non
-          vengono mai mostrate. Si impostano da questa dashboard locale,
-          oppure da quella remota solo dentro una <b>finestra sicura di
-          15 minuti</b> che si chiude da sola (e subito dopo il salvataggio).
-          Lascia la password vuota per mantenere quella già salvata.
-        </p>
-        <div class="form-group"><label>Email account MarsPro:</label>
-          <input type="email" id="mh-email" class="form-input" placeholder="email MarsPro" autocomplete="off"></div>
-        <div class="form-group"><label>Password MarsPro:</label>
-          <input type="password" id="mh-pass" class="form-input" placeholder="••••••••" autocomplete="off"></div>
-        <div class="form-group"><label style="display: flex; align-items: center; gap: 8px;">
-          <input type="checkbox" id="mh-enabled"> Abilita lettura iControl</label></div>
-        <div style="display: flex; gap: 12px; flex-wrap: wrap;">
-          <button class="btn btn-primary" id="btn-save-mh" onclick="saveMhConfig()">💾 Salva e Collega</button>
-          <button class="btn btn-outline" id="btn-clear-mh" onclick="clearMhConfig()">🗑️ Rimuovi Credenziali</button>
         </div>
       </div>
 
@@ -2863,7 +2988,8 @@
     function isConfigDirtyId(id) {
       return CONFIG_DIRTY_IDS.indexOf(id) >= 0 ||
         /^prog-(name|spray|pause)-\d+$/.test(id) ||
-        /^cfg-valve-pin-\d+$/.test(id);
+        /^cfg-valve-pin-\d+$/.test(id) ||
+        /^mhcfg-/.test(id);
     }
     function markConfigDirty(el) {
       if (!el || !el.id || !isConfigDirtyId(el.id)) return;
@@ -3534,7 +3660,8 @@
       }
         // Attuatori iControl (v1.7.0)
         const modeName = m => (m === null || m === undefined || m < 0) ? 'Manuale'
-          : (m === 1 ? 'Timer' : (m === 12 ? 'Timer PPFD' : (m === 4 ? 'Ambientale' : 'Modo ' + m)));
+          : (m === 1 ? 'Timer' : (m === 12 ? 'Timer PPFD' : (m === 4 ? 'Ambientale' :
+             (m === 2 ? 'Ciclo' : 'Modo ' + m))));
         const lightEl = document.getElementById('mh-act-light');
         if (data.mh_act_light_on !== undefined && data.mh_act_light_on >= 0) {
           lightEl.innerText = (data.mh_act_light_on ? '🟢 Accesa' : '⚪ Spenta') +
@@ -3561,10 +3688,16 @@
           const m = Math.round(actAge / 60);
           actMeta += m <= 1 ? ' · letto ora' : ' · letto circa ' + m + ' min fa';
         }
-        actMeta += ' · Un comando passa l\'attuatore in Manuale (timer/programma inattivi finché non li riattivi da app MarsPro).';
+        actMeta += ' · Un comando manuale passa l\'attuatore in Manuale; modalità e programmi si cambiano nelle impostazioni qui sotto.';
+        const dehumAlarmEl = document.getElementById('mh-dehum-alarm');
+        if (dehumAlarmEl) dehumAlarmEl.style.display =
+          (data.mh_act_dehum_alarm === 5) ? '' : 'none';
+        updateMhConfigUI(data);
         document.getElementById('mh-act-meta').innerText = actMeta;
         const actBusy = !!data.mh_cmd_pending || !data.mh_enabled;
-        ['mh-light-on','mh-light-off','mh-light-level-btn','mh-dehum-on','mh-dehum-off']
+        ['mh-light-on','mh-light-off','mh-light-level-btn','mh-dehum-on','mh-dehum-off',
+         'mhcfg-light-save','mhcfg-dehum-save','mhcfg-daytime-save',
+         'mhcfg-tgt-temp-save','mhcfg-tgt-humi-save','mhcfg-tgt-co2-save']
           .forEach(id => { const el = document.getElementById(id); if (el) el.disabled = actBusy; });
       // Soglie allarme salvate sul firmware (th_*): popolano i campi cfg-* e
       // guidano gli allarmi visivi. EC in mS/cm nel protocollo, uS/cm in UI.
@@ -4172,6 +4305,288 @@
         value: cmd === 2 ? level : 0,
         req: 'mh-' + Date.now() + '-' + Math.floor(Math.random() * 1e6),
         issued_at: Math.floor(Date.now() / 1000) });
+    }
+
+    // ===== Pagina iControl dedicata (v1.8.0) =====
+    // Impostazioni dispositivo da telemetria mh_cfg_* (getConfigFile
+    // letto dall'ESP32 a ogni polling). Salvataggi mh_config_cmd con
+    // conferma: firmware fa read-modify-write e verifica rileggendo.
+    function mhCfgNum(id, val) {
+      if (val === null || val === undefined || !isFinite(Number(val))) return;
+      applyTelemetryValue(id, String(Number(val)));
+    }
+    function mhCfgTime(id, sec) {
+      if (sec === null || sec === undefined || sec < 0) return;
+      const h = String(Math.floor(sec / 3600)).padStart(2, '0');
+      const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+      applyTelemetryValue(id, h + ':' + m);
+    }
+    function mhTimeToSec(id) {
+      const v = document.getElementById(id).value;
+      const m = /^(\d{1,2}):(\d{2})$/.exec(v || '');
+      if (!m) return null;
+      return Number(m[1]) * 3600 + Number(m[2]) * 60;
+    }
+    function mhSecToTime(sec) {
+      if (sec === null || sec === undefined || sec < 0) return '';
+      return String(Math.floor(sec / 3600)).padStart(2, '0') + ':' +
+             String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+    }
+    const MH_WEEK_DAYS = ['L','M','M','G','V','S','D'];
+    function mhRenderPeriods(containerId, periods, kind, readOnly) {
+      const box = document.getElementById(containerId);
+      if (!box) return;
+      if (!Array.isArray(periods) || !periods.length) {
+        if (!box.dataset.empty) {
+          box.innerHTML = '<div style="color:var(--text-muted);font-size:.85rem;">' +
+            'Nessun periodo presente nella config del controller: creane uno ' +
+            'dal dispositivo/app, poi potrai modificarlo qui.</div>';
+          box.dataset.empty = '1'; box.dataset.sig = '';
+        }
+        return;
+      }
+      const sig = kind + ':' + periods.length;
+      if (box.dataset.sig !== sig) {
+        box.dataset.sig = sig; delete box.dataset.empty;
+        let html = '';
+        periods.forEach((per, i) => {
+          const pre = 'mhcfg-' + kind + '-' + i + '-';
+          const dis = readOnly ? ' disabled' : '';
+          html += '<div style="border:1px solid var(--border-color,#334155);border-radius:10px;padding:10px;margin-bottom:10px;">' +
+            '<b>Periodo ' + (i + 1) + '</b>' +
+            '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-top:8px;">' +
+            '<div class="form-group"><label>Attivo</label><select id="' + pre + 'enabled" class="form-input"' + dis + '>' +
+            '<option value="1">Sì</option><option value="0">No</option></select></div>' +
+            '<div class="form-group"><label>Inizio</label><input type="time" id="' + pre + 'start" class="form-input"' + dis + '></div>' +
+            '<div class="form-group"><label>Fine</label><input type="time" id="' + pre + 'end" class="form-input"' + dis + '></div>' +
+            '<div class="form-group"><label>' + (kind === 'light-ppfd' ? 'PPFD target (µmol/m²/s)' : 'Luminosità (%)') + '</label>' +
+            '<input type="number" id="' + pre + 'brightness" class="form-input" min="' + (kind === 'light-ppfd' ? 0 : 10) +
+            '" max="' + (kind === 'light-ppfd' ? 2500 : 100) + '" step="1"' + dis + '></div>' +
+            '<div class="form-group"><label>Alba/tramonto (min)</label>' +
+            '<input type="number" id="' + pre + 'fade" class="form-input" min="0" max="120" step="1"' + dis + '></div>' +
+            '</div><div style="margin-top:6px;font-size:.85rem;">Giorni: ';
+          for (let d = 0; d < 7; d++) {
+            html += '<label style="margin-right:8px;"><input type="checkbox" id="' + pre + 'day' + d + '"' + dis + '> ' +
+              MH_WEEK_DAYS[d] + '</label>';
+          }
+          html += '</div>';
+          if (!readOnly) {
+            html += '<button class="btn btn-outline" style="margin-top:8px;" onclick="mhSavePeriod(\'' +
+              kind + '\',' + i + ')">💾 Salva periodo ' + (i + 1) + '</button>';
+          }
+          html += '</div>';
+        });
+        box.innerHTML = html;
+      }
+      periods.forEach((per, i) => {
+        const pre = 'mhcfg-' + kind + '-' + i + '-';
+        applyTelemetryValue(pre + 'enabled', String(per[0] === 1 ? 1 : 0));
+        applyTelemetryValue(pre + 'start', mhSecToTime(per[1]));
+        applyTelemetryValue(pre + 'end', mhSecToTime(per[2]));
+        for (let d = 0; d < 7; d++) {
+          applyTelemetryChecked(pre + 'day' + d, ((per[3] || 0) >> d & 1) === 1);
+        }
+        if (per[4] >= 0) applyTelemetryValue(pre + 'brightness', String(per[4]));
+        if (per[5] >= 0) applyTelemetryValue(pre + 'fade', String(Math.round(per[5] / 60)));
+      });
+    }
+    const MH_ALARM_ROWS = [
+      ['temp', 'Temperatura aria', '°C', 0, 50, 1, true],
+      ['humi', 'Umidità aria', '%', 0, 100, 1, true],
+      ['vpd', 'VPD', 'kPa', 0, 3, 0.1, true],
+      ['co2', 'CO₂', 'ppm', 0, 5000, 1, true],
+      ['temp_soil', 'Temperatura substrato', '°C', 0, 50, 1, true],
+      ['humi_soil', 'Umidità substrato', '%', 0, 100, 1, true],
+      ['ec_soil', 'EC substrato', 'mS/cm', 0, 10, 0.1, true],
+      ['ppfd', 'PPFD (solo max)', 'µmol/m²/s', 0, 2500, 1, false]
+    ];
+    function mhRenderAlarmRows(data) {
+      const box = document.getElementById('mhcfg-alarm-rows');
+      if (!box) return;
+      if (!box.dataset.built) {
+        box.dataset.built = '1';
+        box.innerHTML = MH_ALARM_ROWS.map(r => {
+          const pre = 'mhcfg-alm-' + r[0] + '-';
+          return '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;align-items:end;margin-bottom:10px;">' +
+            '<b>' + r[1] + ' (' + r[2] + ')</b>' +
+            (r[6] ? '<div class="form-group"><label>Min</label><input type="number" id="' + pre + 'min" class="form-input" min="' + r[3] + '" max="' + r[4] + '" step="' + r[5] + '"></div>' : '<span></span>') +
+            '<div class="form-group"><label>Max</label><input type="number" id="' + pre + 'max" class="form-input" min="' + r[3] + '" max="' + r[4] + '" step="' + r[5] + '"></div>' +
+            '<button class="btn btn-outline" onclick="mhSaveAlarmBand(\'' + r[0] + '\')">💾 Salva</button></div>';
+        }).join('');
+      }
+      MH_ALARM_ROWS.forEach(r => {
+        const band = data['mh_cfg_alm_' + r[0]];
+        if (!Array.isArray(band)) return;
+        if (r[6]) mhCfgNum('mhcfg-alm-' + r[0] + '-min', band[0]);
+        mhCfgNum('mhcfg-alm-' + r[0] + '-max', band[1]);
+      });
+    }
+    function updateMhConfigUI(data) {
+      const pill = document.getElementById('mh-cfg-pill');
+      if (!pill) return;
+      if (!data.mh_cfg_has) {
+        pill.innerText = 'Config: in attesa lettura';
+        pill.className = 'indicator-pill warning';
+      } else {
+        const age = data.mh_cfg_age_sec;
+        pill.innerText = 'Config letta' + (age >= 0
+          ? (age <= 60 ? ' ora' : ' circa ' + Math.round(age / 60) + ' min fa') : '');
+        pill.className = 'indicator-pill' + (age > 900 ? ' warning' : '');
+      }
+      if (data.mh_cfg_light_mode !== undefined)
+        applyTelemetryValue('mhcfg-light-mode', String(data.mh_cfg_light_mode));
+      mhCfgNum('mhcfg-light-mlevel', data.mh_cfg_light_mlevel >= 0 ? data.mh_cfg_light_mlevel : null);
+      // Protezione calore assente = campo vuoto (off), se non dirty.
+      [['mhcfg-light-darktemp', data.mh_cfg_dark_temp],
+       ['mhcfg-light-offtemp', data.mh_cfg_off_temp]].forEach(pair => {
+        const el = document.getElementById(pair[0]);
+        if (el && telemetryMayOverwrite(pair[0], pair[1] >= 0 ? String(pair[1]) : '')) {
+          if (document.activeElement !== el)
+            el.value = pair[1] >= 0 ? String(pair[1]) : '';
+        }
+      });
+      mhCfgNum('mhcfg-light-ppfdmin', data.mh_cfg_ppfd_min >= 0 ? data.mh_cfg_ppfd_min : null);
+      mhCfgNum('mhcfg-light-ppfdmax', data.mh_cfg_ppfd_max >= 0 ? data.mh_cfg_ppfd_max : null);
+      if (data.mh_cfg_dehum_mode !== undefined &&
+          (data.mh_cfg_dehum_mode === -1 || data.mh_cfg_dehum_mode === 4))
+        applyTelemetryValue('mhcfg-dehum-mode', String(data.mh_cfg_dehum_mode));
+      if (data.mh_cfg_dehum_mlevel !== undefined)
+        applyTelemetryValue('mhcfg-dehum-mlevel',
+          String(data.mh_cfg_dehum_mlevel === 1 ? 1 : -1));
+      mhCfgTime('mhcfg-day-start', data.mh_cfg_day_start);
+      mhCfgTime('mhcfg-day-end', data.mh_cfg_day_end);
+      mhCfgNum('mhcfg-tgt-temp-day', data.mh_cfg_tgt_temp_day);
+      mhCfgNum('mhcfg-tgt-temp-night', data.mh_cfg_tgt_temp_night);
+      mhCfgNum('mhcfg-tgt-temp-dead', data.mh_cfg_tgt_temp_dead);
+      mhCfgNum('mhcfg-tgt-humi-day', data.mh_cfg_tgt_humi_day);
+      mhCfgNum('mhcfg-tgt-humi-night', data.mh_cfg_tgt_humi_night);
+      mhCfgNum('mhcfg-tgt-humi-dead', data.mh_cfg_tgt_humi_dead);
+      mhCfgNum('mhcfg-tgt-co2-day', data.mh_cfg_tgt_co2_day);
+      mhCfgNum('mhcfg-tgt-co2-night', data.mh_cfg_tgt_co2_night);
+      mhCfgNum('mhcfg-tgt-co2-dead', data.mh_cfg_tgt_co2_dead);
+      mhRenderPeriods('mhcfg-light-time-periods', data.mh_cfg_light_time, 'light-time', false);
+      mhRenderPeriods('mhcfg-light-ppfd-periods', data.mh_cfg_light_ppfd, 'light-ppfd', false);
+      const dehumPeriods = data.mh_cfg_dehum_time;
+      const wrap = document.getElementById('mhcfg-dehum-time-wrap');
+      if (wrap) wrap.style.display =
+        (Array.isArray(dehumPeriods) && dehumPeriods.length) ? '' : 'none';
+      mhRenderPeriods('mhcfg-dehum-time-periods', dehumPeriods, 'dehum-time', true);
+      mhRenderAlarmRows(data);
+      const scroff = document.getElementById('mhcfg-sys-scroff');
+      if (scroff) scroff.innerText = data.mh_cfg_sys_scroff >= 0
+        ? data.mh_cfg_sys_scroff + ' s' : '--';
+      const tone = document.getElementById('mhcfg-sys-tone');
+      if (tone) tone.innerText = data.mh_cfg_sys_alarm_tone >= 0
+        ? (data.mh_cfg_sys_alarm_tone ? 'Attivo' : 'Spento') : '--';
+      const hour = document.getElementById('mhcfg-sys-hour');
+      if (hour) hour.innerText = data.mh_cfg_sys_hour > 0
+        ? data.mh_cfg_sys_hour + 'h' : '--';
+    }
+    function mhConfigCmd(section, block, fields, period, index, label) {
+      if (!confirm('Confermi modifica impostazioni iControl: ' + label + '?\n\n' +
+          'Viene scritta nel controller e verificata rileggendola.'))
+        return;
+      const cmd = { action: 'mh_config_cmd', section: section, block: block,
+        fields: fields,
+        req: 'mhcfg-' + Date.now() + '-' + Math.floor(Math.random() * 1e6),
+        issued_at: Math.floor(Date.now() / 1000) };
+      if (period) { cmd.period = period; cmd.index = index; }
+      sendCommand(cmd);
+    }
+    function mhFieldNum(id) {
+      const el = document.getElementById(id);
+      if (!el || el.value === '') return null;
+      const v = Number(el.value);
+      return isFinite(v) ? v : null;
+    }
+    function mhSaveLightSettings() {
+      const fields = {};
+      fields.modeType = Number(document.getElementById('mhcfg-light-mode').value);
+      const mLevel = mhFieldNum('mhcfg-light-mlevel');
+      if (mLevel !== null) fields.mLevel = mLevel;
+      const dark = mhFieldNum('mhcfg-light-darktemp');
+      fields.darkTemp = dark === null ? -1 : dark;
+      const off = mhFieldNum('mhcfg-light-offtemp');
+      fields.offTemp = off === null ? -1 : off;
+      const pMin = mhFieldNum('mhcfg-light-ppfdmin');
+      const pMax = mhFieldNum('mhcfg-light-ppfdmax');
+      if (pMin !== null && pMax !== null && pMin > pMax) {
+        alert('Dimmer PPFD minimo maggiore del massimo: correggi e riprova.');
+        return;
+      }
+      if (pMin !== null) fields.ppfdMinBrightness = pMin;
+      if (pMax !== null) fields.ppfdMaxBrightness = pMax;
+      markConfigSaved(Object.keys(fields).map(k => ({
+        modeType: 'mhcfg-light-mode', mLevel: 'mhcfg-light-mlevel',
+        darkTemp: 'mhcfg-light-darktemp', offTemp: 'mhcfg-light-offtemp',
+        ppfdMinBrightness: 'mhcfg-light-ppfdmin',
+        ppfdMaxBrightness: 'mhcfg-light-ppfdmax' }[k])));
+      mhConfigCmd('device', 'light', fields, null, 0, 'luce (modalità, dimmer, protezioni)');
+    }
+    function mhSaveDehumSettings() {
+      const fields = {
+        modeType: Number(document.getElementById('mhcfg-dehum-mode').value),
+        mLevel: Number(document.getElementById('mhcfg-dehum-mlevel').value)
+      };
+      markConfigSaved(['mhcfg-dehum-mode', 'mhcfg-dehum-mlevel']);
+      mhConfigCmd('device', 'dehumidifier', fields, null, 0,
+        'deumidificatore (modalità e livello)');
+    }
+    function mhSavePeriod(kind, index) {
+      const pre = 'mhcfg-' + kind + '-' + index + '-';
+      const start = mhTimeToSec(pre + 'start');
+      const end = mhTimeToSec(pre + 'end');
+      if (start === null || end === null) {
+        alert('Orari periodo non validi.'); return;
+      }
+      let week = 0;
+      for (let d = 0; d < 7; d++)
+        if (document.getElementById(pre + 'day' + d).checked) week |= (1 << d);
+      if (!week) { alert('Seleziona almeno un giorno.'); return; }
+      const fields = {
+        enabled: Number(document.getElementById(pre + 'enabled').value),
+        startTime: start, endTime: end, weekmask: week
+      };
+      const bright = mhFieldNum(pre + 'brightness');
+      if (bright !== null) fields.brightness = bright;
+      const fade = mhFieldNum(pre + 'fade');
+      if (fade !== null) fields.fadeTime = Math.round(fade * 60);
+      const period = kind === 'light-ppfd' ? 'ppfdPeriod' : 'timePeriod';
+      mhConfigCmd('device', 'light', fields, period, index,
+        (kind === 'light-ppfd' ? 'periodo PPFD ' : 'periodo timer ') + (index + 1));
+    }
+    function mhSaveDayTime() {
+      const start = mhTimeToSec('mhcfg-day-start');
+      const end = mhTimeToSec('mhcfg-day-end');
+      if (start === null || end === null) { alert('Orari finestra giorno non validi.'); return; }
+      markConfigSaved(['mhcfg-day-start', 'mhcfg-day-end']);
+      mhConfigCmd('target', 'dayTime', { startTime: start, endTime: end },
+        null, 0, 'finestra giorno target clima');
+    }
+    function mhSaveTarget(block) {
+      const fields = {};
+      [['targetDay', 'day'], ['targetNight', 'night'], ['deadband', 'dead']]
+        .forEach(pair => {
+          const v = mhFieldNum('mhcfg-tgt-' + block + '-' + pair[1]);
+          if (v !== null) fields[pair[0]] = v;
+        });
+      if (!Object.keys(fields).length) { alert('Nessun valore target da salvare.'); return; }
+      mhConfigCmd('target', block, fields, null, 0, 'target ' + block);
+    }
+    function mhSaveAlarmBand(rowKey) {
+      const block = { temp: 'temp', humi: 'humi', vpd: 'vpd', co2: 'co2',
+        temp_soil: 'tempSoil', humi_soil: 'humiSoil',
+        ec_soil: 'ECSoil', ppfd: 'ppfd' }[rowKey];
+      const fields = {};
+      const lo = mhFieldNum('mhcfg-alm-' + rowKey + '-min');
+      const hi = mhFieldNum('mhcfg-alm-' + rowKey + '-max');
+      if (lo !== null) fields.vmin = lo;
+      if (hi !== null) fields.vmax = hi;
+      if (lo !== null && hi !== null && lo >= hi) {
+        alert('Allarme min deve essere minore di max.'); return;
+      }
+      if (!Object.keys(fields).length) { alert('Nessun valore allarme da salvare.'); return; }
+      mhConfigCmd('alarm', block, fields, null, 0, 'banda allarme ' + block);
     }
     function sendCommand(cmdObj) {
       if (ws && ws.readyState === RemoteMqttSocket.OPEN) {
