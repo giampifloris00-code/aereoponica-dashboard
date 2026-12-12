@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login EMQX + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: ff3d233b388b6309645467b9b1a6d8b3de5ad58ac9efbeafaf1d40d7b33d0b10
+     sha256 sorgente locale: 7df5aba11184dafb9d55c7b4d2c468f326f10437e4c083bdaa15089381be1aef
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -1168,16 +1168,18 @@
 
 
 
-      <!-- TERMOSTATO BOX RISCALDATORE (v1.9.0) -->
+      <!-- TERMOSTATO BOX RISCALDATORE (v1.9.0, giorno/notte v1.10.0) -->
       <div class="card" id="heater-card" style="margin-bottom: 25px; --card-accent: var(--accent-amber);">
         <div class="card-header">
           <span class="card-title">🔥 Termostato Box — Riscaldatore su relè libero</span>
           <span class="indicator-pill" id="heater-pill">--</span>
         </div>
         <p style="color: var(--text-muted); font-size: 0.85rem;">
-          Accende il riscaldatore (~350 W, circa 1,5 A) quando la temperatura
-          aria iControl scende alla soglia di accensione e lo spegne alla
-          soglia di spegnimento. <b>Protezioni sempre attive:</b> dato iControl
+          Target separati giorno/notte per far star bene la pianta e
+          consumare meno di notte: consigliati <b>22 °C giorno, 20 °C notte,
+          isteresi 2 °C</b>. La fascia segue la finestra giorno iControl se
+          la config è fresca, altrimenti gli orari di riserva qui sotto.
+          Preriscaldamento opzionale con rampa graduale prima del giorno. <b>Protezioni sempre attive:</b> dato iControl
           non fresco (oltre 15 min) = spento, soglia di sicurezza con blocco,
           accensione massima con pausa forzata, pausa minima tra cicli.
           Prima di abilitare: verifica che il canale relè regga almeno 5 A,
@@ -1193,6 +1195,10 @@
             <b id="heater-reason">--</b></div>
           <div><div style="color:var(--text-muted); font-size:.8rem;">Tempo accensione / pausa</div>
             <b id="heater-times">--</b></div>
+          <div><div style="color:var(--text-muted); font-size:.8rem;">Fascia / target attivo</div>
+            <b id="heater-period">--</b></div>
+          <div><div style="color:var(--text-muted); font-size:.8rem;">Consumo stimato oggi</div>
+            <b id="heater-energy">--</b></div>
         </div>
         <div id="heater-alarm" style="display:none; margin-top:10px; padding:10px 12px; border-radius:8px; background:rgba(239,68,68,.12); border:1px solid rgba(239,68,68,.45); color:#fca5a5; font-weight:600;"></div>
         <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-top:14px;">
@@ -1208,10 +1214,20 @@
               <option value="26">GPIO 26</option>
               <option value="13">GPIO 13</option>
             </select></div>
-          <div class="form-group"><label>Temperatura target (°C, 10–30)</label>
-            <input type="number" id="heater-target" class="form-input" min="10" max="30" step="0.5" value="22"></div>
-          <div class="form-group"><label>Isteresi totale (°C, 0,5–5)</label>
-            <input type="number" id="heater-hyst" class="form-input" min="0.5" max="5" step="0.5" value="1"></div>
+          <div class="form-group"><label>Target giorno (°C, 10–30)</label>
+            <input type="number" id="heater-target-day" class="form-input" min="10" max="30" step="0.5" value="22"></div>
+          <div class="form-group"><label>Target notte (°C, 10–30)</label>
+            <input type="number" id="heater-target-night" class="form-input" min="10" max="30" step="0.5" value="20"></div>
+          <div class="form-group"><label>Isteresi totale comune (°C, 0,5–5)</label>
+            <input type="number" id="heater-hyst" class="form-input" min="0.5" max="5" step="0.5" value="2"></div>
+          <div class="form-group"><label>Inizio giorno riserva</label>
+            <input type="time" id="heater-day-start" class="form-input" value="05:00"></div>
+          <div class="form-group"><label>Fine giorno riserva</label>
+            <input type="time" id="heater-day-end" class="form-input" value="23:00"></div>
+          <div class="form-group"><label>Preriscaldamento prima del giorno (min, 0=off)</label>
+            <input type="number" id="heater-preheat" class="form-input" min="0" max="120" step="5" value="0"></div>
+          <div class="form-group"><label>Potenza riscaldatore per stima kWh (W)</label>
+            <input type="number" id="heater-power" class="form-input" min="10" max="3000" step="10" value="350"></div>
           <div class="form-group"><label>Soglia sicurezza alta (°C)</label>
             <input type="number" id="heater-safety" class="form-input" min="15" max="40" step="0.5" value="30"></div>
           <div class="form-group"><label>Accensione massima continua (min)</label>
@@ -3836,19 +3852,41 @@
             ? '⚠️ Riscaldatore: ' + hAlarmMsgs.join(' · ') : '';
           applyTelemetryChecked('heater-enabled', data.heater_enabled);
           applyTelemetryValue('heater-pin', String(data.heater_pin));
-          applyTelemetryValue('heater-target', Number(data.heater_target).toFixed(1));
+          applyTelemetryValue('heater-target-day', Number(data.heater_target_day ?? data.heater_target).toFixed(1));
+          applyTelemetryValue('heater-target-night', Number(data.heater_target_night ?? data.heater_target).toFixed(1));
+          const fmtMin = m => String(Math.floor((Number(m)||0)/60)).padStart(2,'0') + ':' + String((Number(m)||0)%60).padStart(2,'0');
+          applyTelemetryValue('heater-day-start', fmtMin(data.heater_day_start_min ?? 300));
+          applyTelemetryValue('heater-day-end', fmtMin(data.heater_day_end_min ?? 1380));
+          applyTelemetryValue('heater-preheat', String(data.heater_preheat_min ?? 0));
+          applyTelemetryValue('heater-power', String(data.heater_power_w ?? 350));
           applyTelemetryValue('heater-hyst', Number(data.heater_hyst).toFixed(1));
           applyTelemetryValue('heater-safety', Number(data.heater_safety).toFixed(1));
           applyTelemetryValue('heater-max-on', String(data.heater_max_on_min));
           applyTelemetryValue('heater-forced-pause', String(data.heater_forced_pause_min));
           applyTelemetryValue('heater-min-pause', String(data.heater_min_pause_min));
-          const hOnThr = Number(data.heater_target) - Number(data.heater_hyst) / 2;
-          const hOffThr = Number(data.heater_target) + Number(data.heater_hyst) / 2;
+          const hDayT = Number(data.heater_target_day ?? data.heater_target);
+          const hNightT = Number(data.heater_target_night ?? data.heater_target);
+          const hHyst = Number(data.heater_hyst);
+          const hPeriodName = data.heater_period === 'day' ? '☀️ Giorno'
+            : data.heater_period === 'preheat' ? '🌅 Preriscaldamento' : '🌙 Notte';
+          const hSource = data.heater_schedule_source === 'icontrol'
+            ? 'finestra iControl' : data.heater_schedule_source === 'no_time'
+            ? 'orario non disponibile: fascia notte' : 'orari di riserva';
+          document.getElementById('heater-period').innerText =
+            hPeriodName + ' · ' + Number(data.heater_target).toFixed(1) + ' °C';
+          document.getElementById('heater-energy').innerText =
+            Number(data.heater_today_kwh || 0).toFixed(2) + ' kWh · acceso ' +
+            fmtDur(data.heater_today_on_sec || 0);
           document.getElementById('heater-thresholds').innerText =
-            'Accensione a ≤ ' + hOnThr.toFixed(1) + ' °C · spegnimento a ≥ ' +
-            hOffThr.toFixed(1) + ' °C · sicurezza ' +
-            Number(data.heater_safety).toFixed(1) + ' °C · relè GPIO ' +
-            data.heater_pin + (data.heater_configured ? '' : ' (non ancora configurato)');
+            '☀️ Giorno ' + hDayT.toFixed(1) + ' °C (ON ≤ ' +
+            (hDayT - hHyst/2).toFixed(1) + ', OFF ≥ ' + (hDayT + hHyst/2).toFixed(1) +
+            ') · 🌙 Notte ' + hNightT.toFixed(1) + ' °C (ON ≤ ' +
+            (hNightT - hHyst/2).toFixed(1) + ', OFF ≥ ' + (hNightT + hHyst/2).toFixed(1) +
+            ') · fascia ' + fmtMin(data.heater_window_start_min ?? 300) + '–' +
+            fmtMin(data.heater_window_end_min ?? 1380) + ' (' + hSource + ')' +
+            ' · sicurezza ' + Number(data.heater_safety).toFixed(1) +
+            ' °C · relè GPIO ' + data.heater_pin +
+            (data.heater_configured ? '' : ' (non ancora configurato)');
           let hMeta = 'Prossimo controllo alla prossima lettura iControl (circa ogni 5 min).';
           if (data.heater_override_mode)
             hMeta += ' Override ' + (data.heater_override_mode > 0 ? 'ON' : 'OFF') +
@@ -3861,7 +3899,7 @@
           dPill.innerText = hPill.innerText;
           dPill.className = hPill.className;
           document.getElementById('dash-heater-meta').innerText =
-            'Box ' + hTemp + ' °C · target ' +
+            'Box ' + hTemp + ' °C · ' + hPeriodName + ' target ' +
             Number(data.heater_target).toFixed(1) + ' °C · ' +
             (hOn ? 'acceso da ' + fmtDur(data.heater_on_sec) : 'spento') +
             ' · ' + hReason;
@@ -4479,17 +4517,33 @@
     function saveHeaterConfig() {
       const enabled = document.getElementById('heater-enabled').checked;
       const pin = parseInt(document.getElementById('heater-pin').value, 10);
-      const targetC = parseFloat(document.getElementById('heater-target').value);
+      const targetDayC = parseFloat(document.getElementById('heater-target-day').value);
+      const targetNightC = parseFloat(document.getElementById('heater-target-night').value);
+      const parseTimeMin = id => { const v = document.getElementById(id).value.split(':');
+        return v.length === 2 ? (parseInt(v[0],10)*60 + parseInt(v[1],10)) : -1; };
+      const dayStartMin = parseTimeMin('heater-day-start');
+      const dayEndMin = parseTimeMin('heater-day-end');
+      const preheatMin = parseInt(document.getElementById('heater-preheat').value, 10);
+      const powerW = parseInt(document.getElementById('heater-power').value, 10);
       const hysteresisC = parseFloat(document.getElementById('heater-hyst').value);
       const safetyC = parseFloat(document.getElementById('heater-safety').value);
       const maxOnMin = parseInt(document.getElementById('heater-max-on').value, 10);
       const forcedPauseMin = parseInt(document.getElementById('heater-forced-pause').value, 10);
       const minPauseMin = parseInt(document.getElementById('heater-min-pause').value, 10);
-      if (!(targetC >= 10 && targetC <= 30)) { alert('Target fuori range (10–30 °C).'); return; }
+      if (!(targetDayC >= 10 && targetDayC <= 30) ||
+          !(targetNightC >= 10 && targetNightC <= 30)) {
+        alert('Target giorno/notte fuori range (10–30 °C).'); return; }
+      if (!(dayStartMin >= 0 && dayStartMin < 1440 && dayEndMin >= 0 &&
+            dayEndMin < 1440 && dayStartMin !== dayEndMin)) {
+        alert('Orari giorno di riserva non validi.'); return; }
+      if (!(preheatMin >= 0 && preheatMin <= 120)) {
+        alert('Preriscaldamento fuori range (0–120 min).'); return; }
+      if (!(powerW >= 10 && powerW <= 3000)) {
+        alert('Potenza fuori range (10–3000 W).'); return; }
       if (!(hysteresisC >= 0.5 && hysteresisC <= 5)) { alert('Isteresi fuori range (0,5–5 °C).'); return; }
-      if (!(safetyC > targetC + hysteresisC / 2 && safetyC <= 40)) {
+      if (!(safetyC > Math.max(targetDayC, targetNightC) + hysteresisC / 2 && safetyC <= 40)) {
         alert('La soglia di sicurezza deve stare sopra la soglia di spegnimento (' +
-          (targetC + hysteresisC / 2).toFixed(1) + ' °C) e non oltre 40 °C.'); return;
+          (Math.max(targetDayC, targetNightC) + hysteresisC / 2).toFixed(1) + ' °C) e non oltre 40 °C.'); return;
       }
       if (enabled && !confirm(
           'Abiliti il termostato box sul relè GPIO ' + pin + '?\n\n' +
@@ -4498,14 +4552,14 @@
           'tubi e piante e che la sua protezione termica funzioni. ' +
           'Il relè deve interrompere la fase.\n\n' +
           'Accensione a ≤ ' + (targetC - hysteresisC / 2).toFixed(1) +
-          ' °C, spegnimento a ≥ ' + (targetC + hysteresisC / 2).toFixed(1) +
+          ' °C, spegnimento a ≥ ' + (Math.max(targetDayC, targetNightC) + hysteresisC / 2).toFixed(1) +
           ' °C, sicurezza ' + safetyC.toFixed(1) + ' °C.'))
         return;
-      markConfigSaved(['heater-enabled','heater-pin','heater-target',
+      markConfigSaved(['heater-enabled','heater-pin','heater-target-day','heater-target-night','heater-day-start','heater-day-end','heater-preheat','heater-power',
         'heater-hyst','heater-safety','heater-max-on',
         'heater-forced-pause','heater-min-pause']);
       sendCommand({ action: "save_heater_config", enabled: enabled, pin: pin,
-        targetC: targetC, hysteresisC: hysteresisC, safetyC: safetyC,
+        targetDayC: targetDayC, targetNightC: targetNightC, dayStartMin: dayStartMin, dayEndMin: dayEndMin, preheatMin: preheatMin, powerW: powerW, hysteresisC: hysteresisC, safetyC: safetyC,
         maxOnMin: maxOnMin, forcedPauseMin: forcedPauseMin,
         minPauseMin: minPauseMin });
     }
