@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login EMQX + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: 8d17bc38290b723b26227996e0f44b79c1a7f94ba5e051c52f126c9bed8f12ce
+     sha256 sorgente locale: 5d772b2b4779f43ad40227b0054632a17dd44ef27f83562be62d89f0183f9bb8
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -1251,6 +1251,7 @@
           <button class="btn btn-outline" onclick="heaterOverride(0)">Annulla override</button>
           <button class="btn btn-danger" onclick="heaterStop()">🛑 STOP riscaldatore</button>
         </div>
+        <div id="heater-cfg-status" style="display:none; margin-top:10px; padding:10px 12px; border-radius:8px; font-weight:600;"></div>
         <div id="heater-meta" style="color:var(--text-muted); font-size:.83rem; margin-top:10px;">
           Prossimo controllo alla prossima lettura iControl (circa ogni 5 min).
           Override e STOP valgono anche da remoto; le protezioni restano attive.
@@ -3896,6 +3897,15 @@
           if (data.heater_stop)
             hMeta += ' STOP attivo: riabilita salvando la configurazione.';
           document.getElementById('heater-meta').innerText = hMeta;
+          const hCfg = document.getElementById('heater-cfg-status');
+          if (data.heater_cfg_status) {
+            const rejected = data.heater_cfg_status.indexOf('RIFIUTATA') >= 0;
+            hCfg.style.display = '';
+            hCfg.style.background = rejected ? 'rgba(239,68,68,.12)' : 'rgba(34,197,94,.12)';
+            hCfg.style.border = '1px solid ' + (rejected ? 'rgba(239,68,68,.45)' : 'rgba(34,197,94,.45)');
+            hCfg.style.color = rejected ? '#fca5a5' : '#86efac';
+            hCfg.innerText = (rejected ? '⚠️ ' : '✅ ') + data.heater_cfg_status;
+          } else hCfg.style.display = 'none';
           // Stato rapido in Dashboard
           const dPill = document.getElementById('dash-heater-pill');
           dPill.innerText = hPill.innerText;
@@ -4553,15 +4563,21 @@
           'relè regga almeno 5 A, che il riscaldatore sia lontano da acqua, ' +
           'tubi e piante e che la sua protezione termica funzioni. ' +
           'Il relè deve interrompere la fase.\n\n' +
-          'Accensione a ≤ ' + (targetC - hysteresisC / 2).toFixed(1) +
-          ' °C, spegnimento a ≥ ' + (Math.max(targetDayC, targetNightC) + hysteresisC / 2).toFixed(1) +
-          ' °C, sicurezza ' + safetyC.toFixed(1) + ' °C.'))
+          'Giorno ' + targetDayC.toFixed(1) + ' °C (ON ≤ ' +
+          (targetDayC - hysteresisC / 2).toFixed(1) + ', OFF ≥ ' +
+          (targetDayC + hysteresisC / 2).toFixed(1) + '), notte ' +
+          targetNightC.toFixed(1) + ' °C (ON ≤ ' +
+          (targetNightC - hysteresisC / 2).toFixed(1) + ', OFF ≥ ' +
+          (targetNightC + hysteresisC / 2).toFixed(1) +
+          '), sicurezza ' + safetyC.toFixed(1) + ' °C.'))
         return;
       markConfigSaved(['heater-enabled','heater-pin','heater-target-day','heater-target-night','heater-day-start','heater-day-end','heater-preheat','heater-power',
         'heater-hyst','heater-safety','heater-max-on',
         'heater-forced-pause','heater-min-pause']);
+      // targetC legacy = target giorno: firmware v1.9 (pagina remota
+      // nuova su firmware vecchio) lo usa come unico target.
       sendCommand({ action: "save_heater_config", enabled: enabled, pin: pin,
-        targetDayC: targetDayC, targetNightC: targetNightC, dayStartMin: dayStartMin, dayEndMin: dayEndMin, preheatMin: preheatMin, powerW: powerW, hysteresisC: hysteresisC, safetyC: safetyC,
+        targetC: targetDayC, targetDayC: targetDayC, targetNightC: targetNightC, dayStartMin: dayStartMin, dayEndMin: dayEndMin, preheatMin: preheatMin, powerW: powerW, hysteresisC: hysteresisC, safetyC: safetyC,
         maxOnMin: maxOnMin, forcedPauseMin: forcedPauseMin,
         minPauseMin: minPauseMin });
     }
