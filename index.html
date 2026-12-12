@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login EMQX + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: 609b110c22df2bb9607b70583ac97f2914d2587272c6a095c6a44861879ebdaa
+     sha256 sorgente locale: d87c1c28c2466448518cdb6cbc813f457f0a726f26c76fad82a4dfe0069de5b7
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -2085,6 +2085,11 @@
       <div class="card" style="margin-top: 20px;">
         <div class="card-header"><span class="card-title">🛠️ Strumenti di Manutenzione</span></div>
         <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 15px;">Riavvia il modulo ESP32 da remoto o esporta la configurazione.</p>
+        <div class="stat-row"><span>Uptime / avvii:</span><b id="robust-uptime">--</b></div>
+        <div class="stat-row"><span>Motivo ultimo reset:</span><b id="robust-reset">--</b></div>
+        <div class="stat-row"><span>Ultimo riavvio controllato:</span><b id="robust-last-restart">--</b></div>
+        <div class="stat-row"><span>Supervisore:</span><b id="robust-status">--</b></div>
+        <div class="stat-row"><span>Heap libero / blocco max:</span><b id="robust-heap">--</b></div>
         <div style="display: flex; gap: 12px; flex-wrap: wrap;">
           <button class="btn btn-danger" onclick="rebootESP32()">🔄 Riavvia ESP32</button>
           <button class="btn btn-outline" onclick="exportConfigJson()">📥 Esporta Configurazione JSON</button>
@@ -3772,6 +3777,26 @@
       // esito controllo e pulsante Aggiorna solo se c'e' una versione nuova.
       if (data.fw_version !== undefined) {
         document.getElementById('fw-version').innerText = 'v' + data.fw_version;
+      }
+      // Diagnostica robustezza v1.11.1 (supervisore/riavvii/heap)
+      if (data.uptime_sec !== undefined) {
+        document.getElementById('robust-uptime').innerText =
+          (data.uptime || '--') + ' · avvio #' + (data.boot_count || '--');
+      }
+      if (data.reset_reason !== undefined) {
+        document.getElementById('robust-reset').innerText = data.reset_reason;
+      }
+      if (data.last_restart_reason !== undefined) {
+        document.getElementById('robust-last-restart').innerText =
+          data.last_restart_reason || 'nessuno';
+      }
+      if (data.robust_status !== undefined) {
+        document.getElementById('robust-status').innerText = data.robust_status;
+      }
+      if (data.heap_free !== undefined) {
+        document.getElementById('robust-heap').innerText =
+          Math.round(data.heap_free / 1024) + ' KB / ' +
+          Math.round((data.heap_max_alloc || 0) / 1024) + ' KB';
       }
       if (data.gh_token_set !== undefined) {
         document.getElementById('gh-token-status').innerText = data.gh_token_set ? 'Impostato ✓' : 'Non impostato';
