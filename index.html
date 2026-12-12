@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login EMQX + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: 63ac6bb750b844959e0e79df637d465bbd5bae827ef4e31b030672a93ee3e691
+     sha256 sorgente locale: ff3d233b388b6309645467b9b1a6d8b3de5ad58ac9efbeafaf1d40d7b33d0b10
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -887,6 +887,15 @@
         </div>
       </div>
 
+      <div class="card" id="dash-heater-card" style="margin-bottom: 25px; --card-accent: var(--accent-amber);">
+        <div class="card-header">
+          <span class="card-title">🔥 Riscaldatore Box (termostato iControl)</span>
+          <span class="indicator-pill" id="dash-heater-pill">--</span>
+          <button class="btn btn-outline" style="font-size: 0.78rem;" onclick="switchTab('icontrol')">Impostazioni →</button>
+        </div>
+        <div id="dash-heater-meta" style="color: var(--text-muted); font-size: 0.88rem;">In attesa dati…</div>
+      </div>
+
       <div class="card" style="margin-bottom: 25px;">
         <div class="card-header">
           <span class="card-title">🪴 Stato Rapido Vasi di Coltivazione</span>
@@ -1157,6 +1166,80 @@
         </div>
       </div>
 
+
+
+      <!-- TERMOSTATO BOX RISCALDATORE (v1.9.0) -->
+      <div class="card" id="heater-card" style="margin-bottom: 25px; --card-accent: var(--accent-amber);">
+        <div class="card-header">
+          <span class="card-title">🔥 Termostato Box — Riscaldatore su relè libero</span>
+          <span class="indicator-pill" id="heater-pill">--</span>
+        </div>
+        <p style="color: var(--text-muted); font-size: 0.85rem;">
+          Accende il riscaldatore (~350 W, circa 1,5 A) quando la temperatura
+          aria iControl scende alla soglia di accensione e lo spegne alla
+          soglia di spegnimento. <b>Protezioni sempre attive:</b> dato iControl
+          non fresco (oltre 15 min) = spento, soglia di sicurezza con blocco,
+          accensione massima con pausa forzata, pausa minima tra cicli.
+          Prima di abilitare: verifica che il canale relè regga almeno 5 A,
+          riscaldatore lontano da acqua, tubi e piante, protezione termica
+          propria funzionante. Il relè deve interrompere la <b>fase</b>.
+        </p>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-top:10px;">
+          <div><div style="color:var(--text-muted); font-size:.8rem;">Temperatura box</div>
+            <b style="font-size:1.4rem;" id="heater-temp">--</b> <span>°C</span></div>
+          <div><div style="color:var(--text-muted); font-size:.8rem;">Stato riscaldatore</div>
+            <b style="font-size:1.4rem;" id="heater-state">--</b></div>
+          <div><div style="color:var(--text-muted); font-size:.8rem;">Motivo</div>
+            <b id="heater-reason">--</b></div>
+          <div><div style="color:var(--text-muted); font-size:.8rem;">Tempo accensione / pausa</div>
+            <b id="heater-times">--</b></div>
+        </div>
+        <div id="heater-alarm" style="display:none; margin-top:10px; padding:10px 12px; border-radius:8px; background:rgba(239,68,68,.12); border:1px solid rgba(239,68,68,.45); color:#fca5a5; font-weight:600;"></div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-top:14px;">
+          <div class="form-group"><label>Abilita termostato</label>
+            <label class="switch"><input type="checkbox" id="heater-enabled"><span class="slider"></span></label></div>
+          <div class="form-group"><label>Pin relè riscaldatore (GPIO libero)</label>
+            <select id="heater-pin" class="form-input">
+              <option value="21">GPIO 21</option>
+              <option value="22">GPIO 22</option>
+              <option value="23">GPIO 23</option>
+              <option value="16">GPIO 16</option>
+              <option value="17">GPIO 17</option>
+              <option value="26">GPIO 26</option>
+              <option value="13">GPIO 13</option>
+            </select></div>
+          <div class="form-group"><label>Temperatura target (°C, 10–30)</label>
+            <input type="number" id="heater-target" class="form-input" min="10" max="30" step="0.5" value="22"></div>
+          <div class="form-group"><label>Isteresi totale (°C, 0,5–5)</label>
+            <input type="number" id="heater-hyst" class="form-input" min="0.5" max="5" step="0.5" value="1"></div>
+          <div class="form-group"><label>Soglia sicurezza alta (°C)</label>
+            <input type="number" id="heater-safety" class="form-input" min="15" max="40" step="0.5" value="30"></div>
+          <div class="form-group"><label>Accensione massima continua (min)</label>
+            <input type="number" id="heater-max-on" class="form-input" min="1" max="120" step="1" value="30"></div>
+          <div class="form-group"><label>Pausa forzata dopo massimo (min)</label>
+            <input type="number" id="heater-forced-pause" class="form-input" min="1" max="60" step="1" value="10"></div>
+          <div class="form-group"><label>Pausa minima tra cicli (min)</label>
+            <input type="number" id="heater-min-pause" class="form-input" min="0" max="30" step="1" value="2"></div>
+        </div>
+        <div id="heater-thresholds" style="color:var(--text-muted); font-size:.85rem; margin-top:6px;"></div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;">
+          <button class="btn btn-primary" id="heater-save" onclick="saveHeaterConfig()">💾 Salva termostato</button>
+          <select id="heater-override-min" class="form-input" style="width:auto;">
+            <option value="5">5 min</option>
+            <option value="15" selected>15 min</option>
+            <option value="30">30 min</option>
+            <option value="60">60 min</option>
+          </select>
+          <button class="btn btn-outline" onclick="heaterOverride(1)">Override ON</button>
+          <button class="btn btn-outline" onclick="heaterOverride(-1)">Override OFF</button>
+          <button class="btn btn-outline" onclick="heaterOverride(0)">Annulla override</button>
+          <button class="btn btn-danger" onclick="heaterStop()">🛑 STOP riscaldatore</button>
+        </div>
+        <div id="heater-meta" style="color:var(--text-muted); font-size:.83rem; margin-top:10px;">
+          Prossimo controllo alla prossima lettura iControl (circa ogni 5 min).
+          Override e STOP valgono anche da remoto; le protezioni restano attive.
+        </div>
+      </div>
 
       <!-- IMPOSTAZIONI LUCE iCONTROL (v1.8.0) -->
       <div class="card" style="margin-bottom: 25px; --card-accent: var(--accent-amber);">
@@ -2989,7 +3072,7 @@
       return CONFIG_DIRTY_IDS.indexOf(id) >= 0 ||
         /^prog-(name|spray|pause)-\d+$/.test(id) ||
         /^cfg-valve-pin-\d+$/.test(id) ||
-        /^mhcfg-/.test(id);
+        /^mhcfg-/.test(id) || /^heater-/.test(id);
     }
     function markConfigDirty(el) {
       if (!el || !el.id || !isConfigDirtyId(el.id)) return;
@@ -3699,6 +3782,90 @@
          'mhcfg-light-save','mhcfg-dehum-save','mhcfg-daytime-save',
          'mhcfg-tgt-temp-save','mhcfg-tgt-humi-save','mhcfg-tgt-co2-save']
           .forEach(id => { const el = document.getElementById(id); if (el) el.disabled = actBusy; });
+
+        // Termostato box riscaldatore (v1.9.0)
+        if (data.heater_enabled !== undefined) {
+          const hReasons = {
+            disabled: 'Disabilitato', stop: 'STOP emergenza attivo',
+            stale: 'Dato iControl non fresco: spento per sicurezza',
+            safety: 'Blocco soglia sicurezza alta',
+            forced_pause: 'Pausa forzata dopo accensione massima',
+            min_pause: 'Pausa minima tra cicli',
+            override_on: 'Override manuale ON',
+            override_off: 'Override manuale OFF',
+            auto_on: 'Automatico: sotto soglia accensione',
+            auto_hold_on: 'Automatico: in banda, resta acceso',
+            auto_off: 'Automatico: sopra soglia spegnimento',
+            auto_hold_off: 'Automatico: in banda, resta spento'
+          };
+          const hOn = !!data.heater_on;
+          const hTemp = (data.heater_temp === null || data.heater_temp === undefined)
+            ? '--' : Number(data.heater_temp).toFixed(1);
+          const hReason = hReasons[data.heater_reason] || data.heater_reason || '--';
+          const fmtDur = sec => {
+            sec = Math.max(0, Math.round(Number(sec) || 0));
+            const m = Math.floor(sec / 60), ss = sec % 60;
+            return m > 0 ? (m + ' min ' + ss + ' s') : (ss + ' s');
+          };
+          const hPill = document.getElementById('heater-pill');
+          if (!data.heater_enabled) { hPill.innerText = 'Disabilitato'; hPill.className = 'indicator-pill'; }
+          else if (data.heater_alarm_bits > 0 && (data.heater_alarm_bits & 3)) {
+            hPill.innerText = '🔴 Allarme riscaldatore'; hPill.className = 'indicator-pill danger';
+          } else if (hOn) { hPill.innerText = '🔥 Acceso'; hPill.className = 'indicator-pill warning'; }
+          else if (!data.heater_fresh) { hPill.innerText = '⚪ Dato non fresco'; hPill.className = 'indicator-pill warning'; }
+          else { hPill.innerText = '🟢 Spento'; hPill.className = 'indicator-pill'; }
+          document.getElementById('heater-temp').innerText = hTemp;
+          document.getElementById('heater-state').innerText =
+            hOn ? '🔥 Acceso' : '⚪ Spento';
+          document.getElementById('heater-reason').innerText = hReason;
+          document.getElementById('heater-times').innerText = hOn
+            ? ('acceso da ' + fmtDur(data.heater_on_sec))
+            : (data.heater_pause_sec > 0
+                ? ('pausa ancora ' + fmtDur(data.heater_pause_sec)) : '--');
+          const hAlarm = document.getElementById('heater-alarm');
+          const hAlarmMsgs = [];
+          if (data.heater_alarm_bits & 1)
+            hAlarmMsgs.push('temperatura box alla soglia di sicurezza (' +
+              Number(data.heater_safety).toFixed(1) + ' °C): riscaldatore bloccato finché non scende sotto il target');
+          if (data.heater_alarm_bits & 2)
+            hAlarmMsgs.push('accensione massima raggiunta: pausa forzata in corso');
+          if ((data.heater_alarm_bits & 4) && data.heater_enabled)
+            hAlarmMsgs.push('dato iControl non fresco: riscaldatore spento finché la lettura non torna aggiornata');
+          hAlarm.style.display = hAlarmMsgs.length ? '' : 'none';
+          hAlarm.innerText = hAlarmMsgs.length
+            ? '⚠️ Riscaldatore: ' + hAlarmMsgs.join(' · ') : '';
+          applyTelemetryChecked('heater-enabled', data.heater_enabled);
+          applyTelemetryValue('heater-pin', String(data.heater_pin));
+          applyTelemetryValue('heater-target', Number(data.heater_target).toFixed(1));
+          applyTelemetryValue('heater-hyst', Number(data.heater_hyst).toFixed(1));
+          applyTelemetryValue('heater-safety', Number(data.heater_safety).toFixed(1));
+          applyTelemetryValue('heater-max-on', String(data.heater_max_on_min));
+          applyTelemetryValue('heater-forced-pause', String(data.heater_forced_pause_min));
+          applyTelemetryValue('heater-min-pause', String(data.heater_min_pause_min));
+          const hOnThr = Number(data.heater_target) - Number(data.heater_hyst) / 2;
+          const hOffThr = Number(data.heater_target) + Number(data.heater_hyst) / 2;
+          document.getElementById('heater-thresholds').innerText =
+            'Accensione a ≤ ' + hOnThr.toFixed(1) + ' °C · spegnimento a ≥ ' +
+            hOffThr.toFixed(1) + ' °C · sicurezza ' +
+            Number(data.heater_safety).toFixed(1) + ' °C · relè GPIO ' +
+            data.heater_pin + (data.heater_configured ? '' : ' (non ancora configurato)');
+          let hMeta = 'Prossimo controllo alla prossima lettura iControl (circa ogni 5 min).';
+          if (data.heater_override_mode)
+            hMeta += ' Override ' + (data.heater_override_mode > 0 ? 'ON' : 'OFF') +
+              ' ancora ' + fmtDur(data.heater_override_sec) + '.';
+          if (data.heater_stop)
+            hMeta += ' STOP attivo: riabilita salvando la configurazione.';
+          document.getElementById('heater-meta').innerText = hMeta;
+          // Stato rapido in Dashboard
+          const dPill = document.getElementById('dash-heater-pill');
+          dPill.innerText = hPill.innerText;
+          dPill.className = hPill.className;
+          document.getElementById('dash-heater-meta').innerText =
+            'Box ' + hTemp + ' °C · target ' +
+            Number(data.heater_target).toFixed(1) + ' °C · ' +
+            (hOn ? 'acceso da ' + fmtDur(data.heater_on_sec) : 'spento') +
+            ' · ' + hReason;
+        }
       // Soglie allarme salvate sul firmware (th_*): popolano i campi cfg-* e
       // guidano gli allarmi visivi. EC in mS/cm nel protocollo, uS/cm in UI.
       if (data.th_temp_max !== undefined || data.th_ph_min !== undefined ||
@@ -4305,6 +4472,59 @@
         value: cmd === 2 ? level : 0,
         req: 'mh-' + Date.now() + '-' + Math.floor(Math.random() * 1e6),
         issued_at: Math.floor(Date.now() / 1000) });
+    }
+
+
+    // ===== Termostato box riscaldatore (v1.9.0) =====
+    function saveHeaterConfig() {
+      const enabled = document.getElementById('heater-enabled').checked;
+      const pin = parseInt(document.getElementById('heater-pin').value, 10);
+      const targetC = parseFloat(document.getElementById('heater-target').value);
+      const hysteresisC = parseFloat(document.getElementById('heater-hyst').value);
+      const safetyC = parseFloat(document.getElementById('heater-safety').value);
+      const maxOnMin = parseInt(document.getElementById('heater-max-on').value, 10);
+      const forcedPauseMin = parseInt(document.getElementById('heater-forced-pause').value, 10);
+      const minPauseMin = parseInt(document.getElementById('heater-min-pause').value, 10);
+      if (!(targetC >= 10 && targetC <= 30)) { alert('Target fuori range (10–30 °C).'); return; }
+      if (!(hysteresisC >= 0.5 && hysteresisC <= 5)) { alert('Isteresi fuori range (0,5–5 °C).'); return; }
+      if (!(safetyC > targetC + hysteresisC / 2 && safetyC <= 40)) {
+        alert('La soglia di sicurezza deve stare sopra la soglia di spegnimento (' +
+          (targetC + hysteresisC / 2).toFixed(1) + ' °C) e non oltre 40 °C.'); return;
+      }
+      if (enabled && !confirm(
+          'Abiliti il termostato box sul relè GPIO ' + pin + '?\n\n' +
+          'Carico riscaldatore circa 350 W (1,5 A): verifica che il canale ' +
+          'relè regga almeno 5 A, che il riscaldatore sia lontano da acqua, ' +
+          'tubi e piante e che la sua protezione termica funzioni. ' +
+          'Il relè deve interrompere la fase.\n\n' +
+          'Accensione a ≤ ' + (targetC - hysteresisC / 2).toFixed(1) +
+          ' °C, spegnimento a ≥ ' + (targetC + hysteresisC / 2).toFixed(1) +
+          ' °C, sicurezza ' + safetyC.toFixed(1) + ' °C.'))
+        return;
+      markConfigSaved(['heater-enabled','heater-pin','heater-target',
+        'heater-hyst','heater-safety','heater-max-on',
+        'heater-forced-pause','heater-min-pause']);
+      sendCommand({ action: "save_heater_config", enabled: enabled, pin: pin,
+        targetC: targetC, hysteresisC: hysteresisC, safetyC: safetyC,
+        maxOnMin: maxOnMin, forcedPauseMin: forcedPauseMin,
+        minPauseMin: minPauseMin });
+    }
+    function heaterOverride(mode) {
+      const durationMin = parseInt(
+        document.getElementById('heater-override-min').value, 10) || 15;
+      if (mode === 1 && !confirm(
+          'Accendi il riscaldatore in override per ' + durationMin +
+          ' minuti?\n\nProtezioni attive: dato iControl fresco, soglia ' +
+          'di sicurezza e accensione massima restano in vigore.'))
+        return;
+      sendCommand({ action: "heater_override", mode: mode,
+        durationMin: durationMin });
+    }
+    function heaterStop() {
+      if (!confirm('STOP riscaldatore: spegnimento immediato e blocco ' +
+          'finché non riabiliti salvando la configurazione. Confermi?'))
+        return;
+      sendCommand({ action: "heater_stop" });
     }
 
     // ===== Pagina iControl dedicata (v1.8.0) =====
