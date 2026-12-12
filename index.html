@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login EMQX + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: 5d772b2b4779f43ad40227b0054632a17dd44ef27f83562be62d89f0183f9bb8
+     sha256 sorgente locale: 609b110c22df2bb9607b70583ac97f2914d2587272c6a095c6a44861879ebdaa
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -699,6 +699,12 @@
       border-color: transparent;
     }
 
+    .history-section-title { font-size: 1.05rem; }
+    .history-live-summary {
+      color: var(--text-muted); font-size: 0.88rem; line-height: 1.5;
+      margin: 0 0 12px;
+    }
+    .history-stats-grid { margin-bottom: 25px; }
     .history-status {
       color: var(--text-muted);
       font-size: 0.85rem;
@@ -1405,35 +1411,35 @@
 
     </div>
 
-    <!-- SCHEDA 4: GRAFICI -->
+    <!-- SCHEDA 4: GRAFICI (v1.11.0: aeroponica e box iControl separati) -->
     <div id="tab-grafici" class="tab-pane">
       <div class="chart-container">
         <div class="card-header">
-          <span class="card-title">📈 Storico Sensori</span>
+          <span class="card-title history-section-title">🌱 Grafico Aeroponica</span>
         </div>
+        <p class="history-live-summary">Temperatura acqua, pH, EC e livello della vasca secondaria.</p>
         <div class="history-controls">
-          <button class="btn btn-outline hist-range-btn" id="hist-btn-1" onclick="setHistoryRange(1)">1h</button>
-          <button class="btn btn-outline hist-range-btn" id="hist-btn-6" onclick="setHistoryRange(6)">6h</button>
-          <button class="btn btn-outline hist-range-btn active" id="hist-btn-24" onclick="setHistoryRange(24)">24h</button>
-          <button class="btn btn-outline hist-range-btn" id="hist-btn-168" onclick="setHistoryRange(168)">7 giorni</button>
-          <button class="btn btn-outline" id="history-refresh-btn" onclick="loadHistory()">🔄 Aggiorna</button>
-          <button class="btn btn-outline" id="history-csv-btn" onclick="exportHistoryCsv()" disabled>⬇️ Esporta CSV</button>
+          <button class="btn btn-outline hist-range-btn" id="aero-hist-btn-1" onclick="setHistoryRange('aero', 1)">1h</button>
+          <button class="btn btn-outline hist-range-btn" id="aero-hist-btn-6" onclick="setHistoryRange('aero', 6)">6h</button>
+          <button class="btn btn-outline hist-range-btn active" id="aero-hist-btn-24" onclick="setHistoryRange('aero', 24)">24h</button>
+          <button class="btn btn-outline hist-range-btn" id="aero-hist-btn-168" onclick="setHistoryRange('aero', 168)">7 giorni</button>
+          <button class="btn btn-outline" id="aero-history-refresh-btn" onclick="loadHistory('aero')">🔄 Aggiorna</button>
+          <button class="btn btn-outline" id="aero-history-csv-btn" onclick="exportHistoryCsv('aero')" disabled>⬇️ Esporta CSV</button>
         </div>
-        <div class="history-status" id="history-status">Apri questa scheda per caricare lo storico dall'ESP32.</div>
-        <div class="chart-wrapper"><canvas id="sensorChartFull"></canvas>
-          <div id="chart-offline-msg" style="display:none; padding: 24px; text-align: center; color: var(--text-muted);">
+        <div class="history-status" id="aero-history-status">Apri questa scheda per caricare lo storico dall'ESP32.</div>
+        <div class="chart-wrapper"><canvas id="aeroChart"></canvas>
+          <div id="aero-chart-offline-msg" style="display:none; padding: 24px; text-align: center; color: var(--text-muted);">
             📈 Grafico non disponibile offline (libreria Chart.js non raggiungibile).<br>
             Resoconto testuale, esportazione CSV, dati in tempo reale e comandi restano attivi.
           </div>
         </div>
       </div>
-
-      <div class="dashboard-grid">
+      <div class="dashboard-grid history-stats-grid">
         <div class="card">
-          <div class="card-title">🌡️ Resoconto Temp (°C)</div>
+          <div class="card-title">🌡️ Resoconto Temp acqua (°C)</div>
           <div class="stat-row"><span>Ultimo:</span><b id="stat-temp-cur" style="color: var(--accent-cyan);">--</b></div>
-          <div class="stat-row"><span>Minima:</span><b id="stat-temp-min">--</b></div>
-          <div class="stat-row"><span>Massima:</span><b id="stat-temp-max">--</b></div>
+          <div class="stat-row"><span>Minimo:</span><b id="stat-temp-min">--</b></div>
+          <div class="stat-row"><span>Massimo:</span><b id="stat-temp-max">--</b></div>
           <div class="stat-row"><span>Media:</span><b id="stat-temp-avg">--</b></div>
           <div class="stat-row"><span>Variazione nel periodo:</span><b id="stat-temp-delta">--</b></div>
           <div class="stat-row" id="stat-temp-fault-row" style="display:none;"><span>Tempo sonda guasta:</span><b id="stat-temp-fault">--</b></div>
@@ -1450,17 +1456,50 @@
         <div class="card">
           <div class="card-title">⚡ Resoconto EC (µS/cm)</div>
           <div class="stat-row"><span>Ultimo:</span><b id="stat-ec-cur" style="color: var(--accent-amber);">--</b></div>
-          <div class="stat-row"><span>Minima:</span><b id="stat-ec-min">--</b></div>
-          <div class="stat-row"><span>Massima:</span><b id="stat-ec-max">--</b></div>
+          <div class="stat-row"><span>Minimo:</span><b id="stat-ec-min">--</b></div>
+          <div class="stat-row"><span>Massimo:</span><b id="stat-ec-max">--</b></div>
           <div class="stat-row"><span>Media:</span><b id="stat-ec-avg">--</b></div>
           <div class="stat-row"><span>Variazione nel periodo:</span><b id="stat-ec-delta">--</b></div>
           <div class="stat-row" id="stat-ec-fault-row" style="display:none;"><span>Tempo sonda guasta:</span><b id="stat-ec-fault">--</b></div>
         </div>
         <div class="card">
+          <div class="card-title">💧 Resoconto Livello secondario (%)</div>
+          <div class="stat-row"><span>Ultimo:</span><b id="stat-level-cur" style="color: #a78bfa;">--</b></div>
+          <div class="stat-row"><span>Minimo:</span><b id="stat-level-min">--</b></div>
+          <div class="stat-row"><span>Massimo:</span><b id="stat-level-max">--</b></div>
+          <div class="stat-row"><span>Media:</span><b id="stat-level-avg">--</b></div>
+          <div class="stat-row"><span>Variazione nel periodo:</span><b id="stat-level-delta">--</b></div>
+          <div class="stat-row" id="stat-level-fault-row" style="display:none;"><span>Tempo sonda guasta:</span><b id="stat-level-fault">--</b></div>
+        </div>
+      </div>
+
+      <div class="chart-container">
+        <div class="card-header">
+          <span class="card-title history-section-title">🌡️ Grafico Box iControl</span>
+        </div>
+        <p class="history-live-summary" id="box-heater-live-summary">Temperatura aria, umidità, VPD, riscaldatore e target attivo. Stato riscaldatore live in attesa di telemetria.</p>
+        <div class="history-controls">
+          <button class="btn btn-outline hist-range-btn" id="box-hist-btn-1" onclick="setHistoryRange('box', 1)">1h</button>
+          <button class="btn btn-outline hist-range-btn" id="box-hist-btn-6" onclick="setHistoryRange('box', 6)">6h</button>
+          <button class="btn btn-outline hist-range-btn active" id="box-hist-btn-24" onclick="setHistoryRange('box', 24)">24h</button>
+          <button class="btn btn-outline hist-range-btn" id="box-hist-btn-168" onclick="setHistoryRange('box', 168)">7 giorni</button>
+          <button class="btn btn-outline" id="box-history-refresh-btn" onclick="loadHistory('box')">🔄 Aggiorna</button>
+          <button class="btn btn-outline" id="box-history-csv-btn" onclick="exportHistoryCsv('box')" disabled>⬇️ Esporta CSV</button>
+        </div>
+        <div class="history-status" id="box-history-status">Apri questa scheda per caricare lo storico dall'ESP32.</div>
+        <div class="chart-wrapper"><canvas id="boxChart"></canvas>
+          <div id="box-chart-offline-msg" style="display:none; padding: 24px; text-align: center; color: var(--text-muted);">
+            📈 Grafico non disponibile offline (libreria Chart.js non raggiungibile).<br>
+            Resoconto testuale, esportazione CSV, dati in tempo reale e comandi restano attivi.
+          </div>
+        </div>
+      </div>
+      <div class="dashboard-grid history-stats-grid">
+        <div class="card">
           <div class="card-title">🌡️ Resoconto Temp aria iControl (°C)</div>
           <div class="stat-row"><span>Ultimo:</span><b id="stat-air-cur" style="color: #f97316;">--</b></div>
-          <div class="stat-row"><span>Minima:</span><b id="stat-air-min">--</b></div>
-          <div class="stat-row"><span>Massima:</span><b id="stat-air-max">--</b></div>
+          <div class="stat-row"><span>Minimo:</span><b id="stat-air-min">--</b></div>
+          <div class="stat-row"><span>Massimo:</span><b id="stat-air-max">--</b></div>
           <div class="stat-row"><span>Media:</span><b id="stat-air-avg">--</b></div>
           <div class="stat-row"><span>Variazione nel periodo:</span><b id="stat-air-delta">--</b></div>
           <div class="stat-row" id="stat-air-fault-row" style="display:none;"><span>Tempo senza dato clima:</span><b id="stat-air-fault">--</b></div>
@@ -1468,8 +1507,8 @@
         <div class="card">
           <div class="card-title">💨 Resoconto Umidità aria iControl (%)</div>
           <div class="stat-row"><span>Ultimo:</span><b id="stat-humi-cur" style="color: #38bdf8;">--</b></div>
-          <div class="stat-row"><span>Minima:</span><b id="stat-humi-min">--</b></div>
-          <div class="stat-row"><span>Massima:</span><b id="stat-humi-max">--</b></div>
+          <div class="stat-row"><span>Minimo:</span><b id="stat-humi-min">--</b></div>
+          <div class="stat-row"><span>Massimo:</span><b id="stat-humi-max">--</b></div>
           <div class="stat-row"><span>Media:</span><b id="stat-humi-avg">--</b></div>
           <div class="stat-row"><span>Variazione nel periodo:</span><b id="stat-humi-delta">--</b></div>
           <div class="stat-row" id="stat-humi-fault-row" style="display:none;"><span>Tempo senza dato clima:</span><b id="stat-humi-fault">--</b></div>
@@ -1484,13 +1523,22 @@
           <div class="stat-row" id="stat-vpd-fault-row" style="display:none;"><span>Tempo senza dato clima:</span><b id="stat-vpd-fault">--</b></div>
         </div>
         <div class="card">
-          <div class="card-title">💧 Resoconto Livello secondario (%)</div>
-          <div class="stat-row"><span>Ultimo:</span><b id="stat-level-cur" style="color: #a78bfa;">--</b></div>
-          <div class="stat-row"><span>Minimo:</span><b id="stat-level-min">--</b></div>
-          <div class="stat-row"><span>Massimo:</span><b id="stat-level-max">--</b></div>
-          <div class="stat-row"><span>Media:</span><b id="stat-level-avg">--</b></div>
-          <div class="stat-row"><span>Variazione nel periodo:</span><b id="stat-level-delta">--</b></div>
-          <div class="stat-row" id="stat-level-fault-row" style="display:none;"><span>Tempo sonda guasta:</span><b id="stat-level-fault">--</b></div>
+          <div class="card-title">🔥 Resoconto Riscaldatore (% finestra)</div>
+          <div class="stat-row"><span>Ultimo:</span><b id="stat-heater-cur" style="color: #fb7185;">--</b></div>
+          <div class="stat-row"><span>Minimo:</span><b id="stat-heater-min">--</b></div>
+          <div class="stat-row"><span>Massimo:</span><b id="stat-heater-max">--</b></div>
+          <div class="stat-row"><span>Media:</span><b id="stat-heater-avg">--</b></div>
+          <div class="stat-row"><span>Variazione nel periodo:</span><b id="stat-heater-delta">--</b></div>
+          <div class="stat-row" id="stat-heater-fault-row" style="display:none;"><span>Tempo senza dato riscaldatore:</span><b id="stat-heater-fault">--</b></div>
+        </div>
+        <div class="card">
+          <div class="card-title">🎯 Resoconto Target attivo (°C)</div>
+          <div class="stat-row"><span>Ultimo:</span><b id="stat-target-cur" style="color: #facc15;">--</b></div>
+          <div class="stat-row"><span>Minimo:</span><b id="stat-target-min">--</b></div>
+          <div class="stat-row"><span>Massimo:</span><b id="stat-target-max">--</b></div>
+          <div class="stat-row"><span>Media:</span><b id="stat-target-avg">--</b></div>
+          <div class="stat-row"><span>Variazione nel periodo:</span><b id="stat-target-delta">--</b></div>
+          <div class="stat-row" id="stat-target-fault-row" style="display:none;"><span>Tempo senza dato riscaldatore:</span><b id="stat-target-fault">--</b></div>
         </div>
       </div>
     </div>
@@ -2995,8 +3043,11 @@
       });
 
       if (tabId === 'grafici') {
-        if (chart) setTimeout(() => chart.resize(), 100);
-        loadHistory(historyHours);
+        Object.values(HISTORY_SECTIONS).forEach(sec => {
+          if (sec.chart) setTimeout(() => sec.chart.resize(), 100);
+        });
+        loadHistory('aero');
+        loadHistory('box');
       }
     }
 
@@ -3007,18 +3058,20 @@
     let wsUrl = wsProtocol + wsHost + ':' + wsPort + '/';
     if (window.location.protocol === 'file:') wsUrl = 'ws://127.0.0.1:8080/';
 
-    let chart;
     const maxDataPoints = 40;      // punti live prima del caricamento storico
     const maxChartPoints = 650;    // tetto punti grafico (storico <=500 + coda live)
-    // Storico sensori (GET /api/history?hours=N; da remoto lo shim MQTT
-    // intercetta la stessa fetch e la traduce in comando get_history).
-    let historyHours = 24;
-    let historyData = null;        // ultimo storico caricato (anche vuoto)
-    let historyLoaded = false;     // true se lo storico ha punti nel grafico
-    let historyRequestSeq = 0;     // scarta risposte fuori ordine
-    let chartEpochs = [];          // epoch paralleli a chart.data.labels
+    // Storico separato v1.11.0: aeroponica e box iControl hanno range,
+    // refresh, CSV, resoconti e code live indipendenti. Le fetch sono
+    // serializzate: da remoto lo shim MQTT gestisce una richiesta
+    // get_history alla volta, quindi le due sezioni non si rubano risposta.
+    const HISTORY_SECTIONS = {
+      aero: { chart: null, epochs: [], hours: 24, data: null,
+              loaded: false, seq: 0, lastLiveAppendEpoch: 0 },
+      box: { chart: null, epochs: [], hours: 24, data: null,
+             loaded: false, seq: 0, lastLiveAppendEpoch: 0 }
+    };
+    let historyFetchChain = Promise.resolve();
     let lastLivePoint = null;      // ultimo campione live (null = sonda guasta)
-    let lastLiveAppendEpoch = 0;   // ultimo punto live aggiunto allo storico
     let currentPots = [];
     let lastPotsCount = 0;
     let currentWaterRaw = 0;
@@ -3156,85 +3209,25 @@
       });
     }
 
-    function initChart() {
-      // Offline / Access Point: Chart.js (CDN) puo' mancare. I grafici degradano,
-      // ma dati e comandi devono funzionare: mai lanciare eccezioni da qui.
-      const offlineMsg = document.getElementById('chart-offline-msg');
-      if (typeof Chart === 'undefined') {
-        if (offlineMsg) offlineMsg.style.display = 'block';
-        console.warn('Chart.js non disponibile (offline?): grafici disattivati, dashboard attiva.');
-        return;
-      }
-      try {
-      const ctx = document.getElementById('sensorChartFull').getContext('2d');
-      chart = new Chart(ctx, {
-        type: 'line',
-        data: {
-          labels: [],
-          datasets: [
-            { label: 'Temp (°C)', borderColor: '#06b6d4', backgroundColor: 'rgba(6, 182, 212, 0.1)', data: [], yAxisID: 'yTemp', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2 },
-            { label: 'pH', borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.1)', data: [], yAxisID: 'yPH', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2 },
-            { label: 'EC (µS/cm)', borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.1)', data: [], yAxisID: 'yEC', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2 },
-            { label: 'Livello (%)', borderColor: '#a78bfa', backgroundColor: 'rgba(167, 139, 250, 0.1)', data: [], yAxisID: 'yLevel', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2 },
-            { label: 'Temp aria (°C)', borderColor: '#f97316', backgroundColor: 'rgba(249, 115, 22, 0.1)', data: [], yAxisID: 'yTemp', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2, borderDash: [6, 3] },
-            { label: 'Umidità aria (%)', borderColor: '#38bdf8', backgroundColor: 'rgba(56, 189, 248, 0.1)', data: [], yAxisID: 'yHumi', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2, borderDash: [6, 3] },
-            { label: 'VPD (kPa)', borderColor: '#4ade80', backgroundColor: 'rgba(74, 222, 128, 0.1)', data: [], yAxisID: 'yVpd', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2, borderDash: [2, 2] }
-          ]
-        },
-        options: {
-          responsive: true, maintainAspectRatio: false, animation: { duration: 200 },
-          interaction: { mode: 'index', intersect: false },
-          scales: {
-            x: { grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#64748b', maxTicksLimit: 8, maxRotation: 0, autoSkip: true } },
-            yTemp: { type: 'linear', position: 'left', suggestedMin: 10, suggestedMax: 35, grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#06b6d4' } },
-            yPH: { type: 'linear', position: 'right', suggestedMin: 4.0, suggestedMax: 10.0, grid: { drawOnChartArea: false }, ticks: { color: '#10b981' } },
-            yEC: { type: 'linear', position: 'right', suggestedMin: 0, suggestedMax: 3500, grid: { drawOnChartArea: false }, ticks: { color: '#f59e0b' } },
-            yLevel: { type: 'linear', position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false }, ticks: { color: '#a78bfa' } },
-            yHumi: { type: 'linear', position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false }, ticks: { color: '#38bdf8' } },
-            yVpd: { type: 'linear', position: 'right', suggestedMin: 0, suggestedMax: 2, grid: { drawOnChartArea: false }, ticks: { color: '#4ade80' } }
-          },
-          plugins: {
-            legend: { labels: { color: '#cbd5e1' } },
-            tooltip: {
-              callbacks: {
-                title: items => {
-                  const epoch = items.length ? chartEpochs[items[0].dataIndex] : null;
-                  return epoch ? formatHistoryDateTime(epoch) : '';
-                },
-                label: item => {
-                  const dec = [1, 2, 0, 1, 1, 1, 2][item.datasetIndex];
-                  if (item.parsed.y === null || item.parsed.y === undefined) {
-                    return item.dataset.label + (item.datasetIndex >= 4
-                      ? ': dato clima assente' : ': sonda guasta');
-                  }
-                  return item.dataset.label + ': ' + item.parsed.y.toFixed(dec);
-                }
-              }
-            }
-          }
-        }
-      });
-      } catch (e) {
-        chart = undefined;
-        if (offlineMsg) offlineMsg.style.display = 'block';
-        console.warn('Errore inizializzazione grafici, dashboard comunque attiva:', e);
-      }
-    }
-
-    // --- Storico sensori + resoconto testuale + CSV ---
+    // --- Grafici separati aeroponica / box iControl (v1.11.0) ---
     // Ordine punti storico firmware: [epoch, tempC, ph, ec_mS_cm, livelloPct,
-    // tempAriaC, umiditaAriaPct, vpdKpa] (clima iControl in coda, v1.6.0),
-    // null = sonda guasta / dato clima assente. EC in UI in µS/cm (x1000).
+    // tempAriaC, umiditaAriaPct, vpdKpa, dutyRiscaldatorePct, targetC],
+    // null = sonda guasta / dato assente. EC in UI in µS/cm (x1000).
+    // Firmware vecchi senza duty/target: indici assenti = null (gap onesto).
     const HISTORY_SENSORS = [
-      { key: 'temp',  idx: 1, dec: 1, unit: '°C',     scale: 1 },
-      { key: 'ph',    idx: 2, dec: 2, unit: '',       scale: 1 },
-      { key: 'ec',    idx: 3, dec: 0, unit: ' µS/cm', scale: 1000 },
-      { key: 'level', idx: 4, dec: 1, unit: '%',      scale: 1 },
-      { key: 'air',   idx: 5, dec: 1, unit: '°C',     scale: 1 },
-      { key: 'humi',  idx: 6, dec: 1, unit: '%',      scale: 1 },
-      { key: 'vpd',   idx: 7, dec: 2, unit: ' kPa',   scale: 1 }
+      { key: 'temp', section: 'aero', idx: 1, dec: 1, unit: '°C', scale: 1 },
+      { key: 'ph', section: 'aero', idx: 2, dec: 2, unit: '', scale: 1 },
+      { key: 'ec', section: 'aero', idx: 3, dec: 0, unit: ' µS/cm', scale: 1000 },
+      { key: 'level', section: 'aero', idx: 4, dec: 1, unit: '%', scale: 1 },
+      { key: 'air', section: 'box', idx: 5, dec: 1, unit: '°C', scale: 1 },
+      { key: 'humi', section: 'box', idx: 6, dec: 1, unit: '%', scale: 1 },
+      { key: 'vpd', section: 'box', idx: 7, dec: 2, unit: ' kPa', scale: 1 },
+      { key: 'heater', section: 'box', idx: 8, dec: 0, unit: '%', scale: 1 },
+      { key: 'target', section: 'box', idx: 9, dec: 1, unit: '°C', scale: 1 }
     ];
-
+    function historySensorsFor(section) {
+      return HISTORY_SENSORS.filter(cfg => cfg.section === section);
+    }
     function validNum(v) {
       const n = (v === null || v === undefined || v === '') ? NaN : Number(v);
       return isFinite(n) ? n : null;
@@ -3257,22 +3250,111 @@
       if (hours === 168) return 'ultimi 7 giorni';
       return 'ultime ' + hours + ' ore';
     }
-    function setHistoryStatus(text) {
-      const el = document.getElementById('history-status');
+    function setHistoryStatus(section, text) {
+      const el = document.getElementById(section + '-history-status');
       if (el) el.innerText = text;
     }
-    function updateHistoryRangeButtons() {
+    function updateHistoryRangeButtons(section) {
+      const sec = HISTORY_SECTIONS[section];
       [1, 6, 24, 168].forEach(h => {
-        const btn = document.getElementById('hist-btn-' + h);
-        if (btn) btn.classList.toggle('active', h === historyHours);
+        const btn = document.getElementById(section + '-hist-btn-' + h);
+        if (btn) btn.classList.toggle('active', h === sec.hours);
       });
     }
-    function setHistoryRange(hours) { loadHistory(hours); }
+    function setHistoryRange(section, hours) { loadHistory(section, hours); }
+
+    function initChart() {
+      // Offline / Access Point: Chart.js (CDN) puo' mancare. I grafici degradano,
+      // ma dati e comandi devono funzionare: mai lanciare eccezioni da qui.
+      const configs = {
+        aero: {
+          canvas: 'aeroChart', offline: 'aero-chart-offline-msg',
+          datasets: [
+            { label: 'Temp acqua (°C)', borderColor: '#06b6d4', backgroundColor: 'rgba(6, 182, 212, 0.1)', data: [], yAxisID: 'yTemp', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2 },
+            { label: 'pH', borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.1)', data: [], yAxisID: 'yPH', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2 },
+            { label: 'EC (µS/cm)', borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.1)', data: [], yAxisID: 'yEC', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2 },
+            { label: 'Livello secondario (%)', borderColor: '#a78bfa', backgroundColor: 'rgba(167, 139, 250, 0.1)', data: [], yAxisID: 'yLevel', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2 }
+          ],
+          scales: {
+            yTemp: { type: 'linear', position: 'left', suggestedMin: 10, suggestedMax: 35, grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#06b6d4' } },
+            yPH: { type: 'linear', position: 'right', suggestedMin: 4.0, suggestedMax: 10.0, grid: { drawOnChartArea: false }, ticks: { color: '#10b981' } },
+            yEC: { type: 'linear', position: 'right', suggestedMin: 0, suggestedMax: 3500, grid: { drawOnChartArea: false }, ticks: { color: '#f59e0b' } },
+            yLevel: { type: 'linear', position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false }, ticks: { color: '#a78bfa' } }
+          }
+        },
+        box: {
+          canvas: 'boxChart', offline: 'box-chart-offline-msg',
+          datasets: [
+            { label: 'Temp aria (°C)', borderColor: '#f97316', backgroundColor: 'rgba(249, 115, 22, 0.1)', data: [], yAxisID: 'yTemp', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2 },
+            { label: 'Umidità aria (%)', borderColor: '#38bdf8', backgroundColor: 'rgba(56, 189, 248, 0.1)', data: [], yAxisID: 'yHumi', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2 },
+            { label: 'VPD (kPa)', borderColor: '#4ade80', backgroundColor: 'rgba(74, 222, 128, 0.1)', data: [], yAxisID: 'yVpd', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2, borderDash: [2, 2] },
+            { label: 'Riscaldatore acceso (% finestra)', borderColor: '#fb7185', backgroundColor: 'rgba(251, 113, 133, 0.14)', data: [], yAxisID: 'yHeater', tension: 0, stepped: true, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2, fill: true },
+            { label: 'Target attivo (°C)', borderColor: '#facc15', backgroundColor: 'rgba(250, 204, 21, 0.1)', data: [], yAxisID: 'yTemp', tension: 0, stepped: true, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2, borderDash: [6, 3] }
+          ],
+          scales: {
+            yTemp: { type: 'linear', position: 'left', suggestedMin: 10, suggestedMax: 35, grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#f97316' } },
+            yHumi: { type: 'linear', position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false }, ticks: { color: '#38bdf8' } },
+            yVpd: { type: 'linear', position: 'right', suggestedMin: 0, suggestedMax: 2, grid: { drawOnChartArea: false }, ticks: { color: '#4ade80' } },
+            yHeater: { type: 'linear', position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false }, ticks: { color: '#fb7185' } }
+          }
+        }
+      };
+      if (typeof Chart === 'undefined') {
+        Object.values(configs).forEach(cfg => {
+          const offlineMsg = document.getElementById(cfg.offline);
+          if (offlineMsg) offlineMsg.style.display = 'block';
+        });
+        console.warn('Chart.js non disponibile (offline?): grafici disattivati, dashboard attiva.');
+        return;
+      }
+      Object.keys(configs).forEach(section => {
+        const sec = HISTORY_SECTIONS[section];
+        const cfg = configs[section];
+        try {
+          const ctx = document.getElementById(cfg.canvas).getContext('2d');
+          sec.chart = new Chart(ctx, {
+            type: 'line',
+            data: { labels: [], datasets: cfg.datasets },
+            options: {
+              responsive: true, maintainAspectRatio: false, animation: { duration: 200 },
+              interaction: { mode: 'index', intersect: false },
+              scales: Object.assign({
+                x: { grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#64748b', maxTicksLimit: 8, maxRotation: 0, autoSkip: true } }
+              }, cfg.scales),
+              plugins: {
+                legend: { labels: { color: '#cbd5e1' } },
+                tooltip: {
+                  callbacks: {
+                    title: items => {
+                      const epoch = items.length ? sec.epochs[items[0].dataIndex] : null;
+                      return epoch ? formatHistoryDateTime(epoch) : '';
+                    },
+                    label: item => {
+                      const sensor = historySensorsFor(section)[item.datasetIndex];
+                      if (item.parsed.y === null || item.parsed.y === undefined) {
+                        return item.dataset.label + (section === 'box'
+                          ? ': dato assente' : ': sonda guasta');
+                      }
+                      return item.dataset.label + ': ' +
+                        item.parsed.y.toFixed(sensor ? sensor.dec : 1);
+                    }
+                  }
+                }
+              }
+            }
+          });
+        } catch (e) {
+          sec.chart = null;
+          const offlineMsg = document.getElementById(cfg.offline);
+          if (offlineMsg) offlineMsg.style.display = 'block';
+          console.warn('Errore inizializzazione grafico ' + section + ', dashboard comunque attiva:', e);
+        }
+      });
+    }
 
     function formatStatValue(cfg, v) {
       return (v === null || v === undefined) ? '--' : v.toFixed(cfg.dec) + cfg.unit;
     }
-    // s: {last,min,max,avg,delta,faultPct} gia' in unita' UI (EC µS/cm).
     function renderSensorStats(cfg, s) {
       const set = (suffix, text) => {
         const el = document.getElementById('stat-' + cfg.key + '-' + suffix);
@@ -3293,12 +3375,12 @@
       }
     }
 
-    // Resoconto dal payload storico: stats/fault_pct del firmware se presenti,
-    // altrimenti calcolati dai points. La variazione e' sempre ultimo-primo
-    // valido dai points (il firmware non la fornisce).
-    function renderHistoryStats(data) {
+    // Resoconto della sola sezione: stats/fault_pct firmware se presenti,
+    // altrimenti calcolati dai points. Variazione ultimo-primo valido.
+    function renderHistoryStats(section, data) {
       const points = data.points || [];
-      HISTORY_SENSORS.forEach((cfg, i) => {
+      historySensorsFor(section).forEach(cfg => {
+        const sensorIndex = HISTORY_SENSORS.indexOf(cfg);
         let first = null, last = null, min = null, max = null, sum = 0, n = 0, faults = 0;
         points.forEach(p => {
           const raw = validNum(p[cfg.idx]);
@@ -3316,7 +3398,7 @@
         };
         const effLast = (fwVal('last') !== null) ? fwVal('last') : last;
         let faultPct = null;
-        if (Array.isArray(data.fault_pct)) faultPct = validNum(data.fault_pct[i]);
+        if (Array.isArray(data.fault_pct)) faultPct = validNum(data.fault_pct[sensorIndex]);
         if (faultPct === null && points.length) faultPct = faults * 100 / points.length;
         renderSensorStats(cfg, {
           last: effLast,
@@ -3329,12 +3411,11 @@
       });
     }
 
-    // Aggiunge un punto al grafico (vals in unita' UI, null = buco).
-    // Niente duplicati sullo stesso secondo; un salto lungo inserisce un
-    // punto nullo cosi' la linea si interrompe (spanGaps: false).
-    function pushChartPoint(epoch, vals, label, gapThresholdSec, deferUpdate) {
+    function pushChartPoint(section, epoch, vals, label, gapThresholdSec, deferUpdate) {
+      const sec = HISTORY_SECTIONS[section];
+      const chart = sec.chart;
       if (!chart) return;
-      const lastEpoch = chartEpochs.length ? chartEpochs[chartEpochs.length - 1] : null;
+      const lastEpoch = sec.epochs.length ? sec.epochs[sec.epochs.length - 1] : null;
       if (lastEpoch !== null && epoch < lastEpoch) return;
       if (lastEpoch !== null && epoch === lastEpoch) {
         chart.data.labels[chart.data.labels.length - 1] = label;
@@ -3345,7 +3426,7 @@
         return;
       }
       const pushRaw = (ep, vs, lab) => {
-        chartEpochs.push(ep);
+        sec.epochs.push(ep);
         chart.data.labels.push(lab);
         vs.forEach((v, i) => chart.data.datasets[i].data.push(v));
       };
@@ -3353,46 +3434,51 @@
         const sepEpoch = lastEpoch + Math.max(1, Math.floor(gapThresholdSec / 2));
         if (sepEpoch < epoch) {
           pushRaw(sepEpoch, chart.data.datasets.map(() => null),
-                  formatHistoryLabel(sepEpoch, historyHours));
+                  formatHistoryLabel(sepEpoch, sec.hours));
         }
       }
       pushRaw(epoch, vals, label);
-      const cap = historyLoaded ? maxChartPoints : maxDataPoints;
+      const cap = sec.loaded ? maxChartPoints : maxDataPoints;
       while (chart.data.labels.length > cap) {
-        chartEpochs.shift();
+        sec.epochs.shift();
         chart.data.labels.shift();
         chart.data.datasets.forEach(d => d.data.shift());
       }
       if (!deferUpdate) chart.update('none');
     }
 
-    function renderHistoryChart(data) {
-      if (!chart) return; // offline senza Chart.js: resoconto e CSV restano ok
-      chartEpochs = [];
-      chart.data.labels = [];
-      chart.data.datasets.forEach(d => { d.data = []; });
+    function historyPointValues(section, p) {
+      return historySensorsFor(section).map(cfg => {
+        const raw = validNum(p[cfg.idx]);
+        return (raw === null) ? null : raw * cfg.scale;
+      });
+    }
+    function renderHistoryChart(section, data) {
+      const sec = HISTORY_SECTIONS[section];
+      if (!sec.chart) return; // offline senza Chart.js: resoconto e CSV restano ok
+      sec.epochs = [];
+      sec.chart.data.labels = [];
+      sec.chart.data.datasets.forEach(d => { d.data = []; });
       const step = validNum(data.step_sec);
-      // Buco se mancano piu' di ~2 campioni (impianto spento / senza rete).
       const gapThreshold = step ? step * 2.5 : 900;
       (data.points || []).forEach(p => {
-        const ec = validNum(p[3]);
-        pushChartPoint(p[0], [
-          validNum(p[1]), validNum(p[2]),
-          (ec === null) ? null : ec * 1000, validNum(p[4]),
-          validNum(p[5]), validNum(p[6]), validNum(p[7])
-        ], formatHistoryLabel(p[0], data.hours || historyHours), gapThreshold, true);
+        pushChartPoint(section, p[0], historyPointValues(section, p),
+          formatHistoryLabel(p[0], data.hours || sec.hours), gapThreshold, true);
       });
-      chart.update();
+      sec.chart.update();
     }
 
-    function loadHistory(hours) {
-      if (hours !== undefined && hours !== null) historyHours = Number(hours) || 24;
-      updateHistoryRangeButtons();
-      const seq = ++historyRequestSeq;
-      const refreshBtn = document.getElementById('history-refresh-btn');
+    function loadHistory(section, hours) {
+      const sec = HISTORY_SECTIONS[section];
+      if (!sec) return Promise.resolve();
+      if (hours !== undefined && hours !== null) sec.hours = Number(hours) || 24;
+      updateHistoryRangeButtons(section);
+      const seq = ++sec.seq;
+      const requestedHours = sec.hours;
+      const refreshBtn = document.getElementById(section + '-history-refresh-btn');
       if (refreshBtn) refreshBtn.disabled = true;
-      setHistoryStatus('Caricamento storico (' + historyRangeText(historyHours) + ')…');
-      fetch('/api/history?hours=' + historyHours)
+      setHistoryStatus(section, 'Caricamento storico (' + historyRangeText(requestedHours) + ')…');
+      const run = () => fetch('/api/history?hours=' + requestedHours)
         .then(r => {
           if (!r.ok) {
             throw new Error(r.status === 404
@@ -3402,95 +3488,107 @@
           return r.json();
         })
         .then(data => {
-          if (seq !== historyRequestSeq) return; // risposta superata da una nuova richiesta
+          if (seq !== sec.seq) return;
           if (!data || !Array.isArray(data.points)) {
             throw new Error('Risposta storico non valida ricevuta dall\'ESP32.');
           }
-          // Normalizza: solo punti con epoch valido, in ordine, senza duplicati.
           const byEpoch = {};
           data.points.forEach(p => {
             if (Array.isArray(p) && validNum(p[0]) !== null) byEpoch[p[0]] = p;
           });
           data.points = Object.keys(byEpoch).map(k => byEpoch[k])
             .sort((a, b) => a[0] - b[0]);
-          data.hours = validNum(data.hours) || historyHours;
+          data.hours = validNum(data.hours) || requestedHours;
           data.count = data.points.length;
-          historyData = data;
-          historyLoaded = data.points.length > 0;
-          const csvBtn = document.getElementById('history-csv-btn');
-          if (csvBtn) csvBtn.disabled = !historyLoaded;
-          if (!historyLoaded) {
-            // Periodo vuoto: via il vecchio tracciato/resoconto, resta il live.
-            chartEpochs = [];
-            if (chart) {
-              chart.data.labels = [];
-              chart.data.datasets.forEach(d => { d.data = []; });
-              chart.update();
+          sec.data = data;
+          sec.loaded = data.points.length > 0;
+          const csvBtn = document.getElementById(section + '-history-csv-btn');
+          if (csvBtn) csvBtn.disabled = !sec.loaded;
+          if (!sec.loaded) {
+            sec.epochs = [];
+            if (sec.chart) {
+              sec.chart.data.labels = [];
+              sec.chart.data.datasets.forEach(d => { d.data = []; });
+              sec.chart.update();
             }
-            HISTORY_SENSORS.forEach(cfg => renderSensorStats(cfg, {}));
-            setHistoryStatus('Nessun dato storico nel periodo (' +
-              historyRangeText(historyHours) + '): l\'impianto potrebbe essere ' +
+            historySensorsFor(section).forEach(cfg => renderSensorStats(cfg, {}));
+            setHistoryStatus(section, 'Nessun dato storico nel periodo (' +
+              historyRangeText(requestedHours) + '): l\'impianto potrebbe essere ' +
               'stato spento o lo storico non e\' ancora stato registrato. ' +
               'Intanto il grafico mostra i dati in tempo reale.');
             return;
           }
-          renderHistoryChart(data);
-          renderHistoryStats(data);
-          lastLiveAppendEpoch = data.points[data.points.length - 1][0];
+          renderHistoryChart(section, data);
+          renderHistoryStats(section, data);
+          sec.lastLiveAppendEpoch = data.points[data.points.length - 1][0];
           const from = validNum(data.from) || data.points[0][0];
           const to = validNum(data.to) || data.points[data.points.length - 1][0];
           const step = validNum(data.step_sec);
-          setHistoryStatus('Periodo coperto: ' + formatHistoryDateTime(from) +
+          setHistoryStatus(section, 'Periodo coperto: ' + formatHistoryDateTime(from) +
             ' → ' + formatHistoryDateTime(to) + ' • ' + data.count + ' punti' +
             (step ? ' • un punto ogni ~' + Math.round(step / 60) + ' min' : '') +
-            '. I nuovi dati live si aggiungono in coda ogni 30 secondi.');
+            '. I nuovi dati live si aggiungono in coda ogni 30 secondi.' +
+            (section === 'box'
+              ? ' Duty/target riscaldatore registrati da v1.11.0: prima sono un gap.'
+              : ''));
         })
         .catch(err => {
-          if (seq !== historyRequestSeq) return;
-          // Niente crash (es. firmware vecchio senza /api/history): resta
-          // il comportamento live, o lo storico precedente se gia' caricato.
-          setHistoryStatus('⚠️ ' + ((err && err.message) || 'Storico non caricato.') +
-            (historyData && historyLoaded
+          if (seq !== sec.seq) return;
+          setHistoryStatus(section, '⚠️ ' + ((err && err.message) || 'Storico non caricato.') +
+            (sec.data && sec.loaded
               ? ' Restano mostrati i dati caricati in precedenza.'
               : ' Il grafico continua con i dati in tempo reale.'));
         })
         .finally(() => {
-          if (seq === historyRequestSeq && refreshBtn) refreshBtn.disabled = false;
+          if (seq === sec.seq && refreshBtn) refreshBtn.disabled = false;
         });
+      historyFetchChain = historyFetchChain.then(run, run);
+      return historyFetchChain;
     }
 
-    function exportHistoryCsv() {
-      if (!historyData || !historyData.points || !historyData.points.length) {
-        setHistoryStatus('⚠️ Nessun dato storico da esportare: carica prima lo storico con Aggiorna.');
+    function exportHistoryCsv(section) {
+      const sec = HISTORY_SECTIONS[section];
+      if (!sec || !sec.data || !sec.data.points || !sec.data.points.length) {
+        setHistoryStatus(section, '⚠️ Nessun dato storico da esportare: carica prima lo storico con Aggiorna.');
         return;
       }
       const num = v => {
         const n = validNum(v);
         return (n === null) ? '' : String(n);
       };
-      const lines = ['data_ora_iso,epoch,temp_c,ph,ec_ms_cm,ec_us_cm,livello_pct,temp_aria_c,umidita_aria_pct,vpd_kpa'];
-      historyData.points.forEach(p => {
-        const ec = validNum(p[3]);
-        lines.push([
-          new Date(p[0] * 1000).toISOString(), p[0],
-          num(p[1]), num(p[2]), num(p[3]),
-          (ec === null) ? '' : String(parseFloat((ec * 1000).toFixed(3))),
-          num(p[4]), num(p[5]), num(p[6]), num(p[7])
-        ].join(','));
-      });
+      let lines;
+      if (section === 'aero') {
+        lines = ['data_ora_iso,epoch,temp_acqua_c,ph,ec_ms_cm,ec_us_cm,livello_secondario_pct'];
+        sec.data.points.forEach(p => {
+          const ec = validNum(p[3]);
+          lines.push([
+            new Date(p[0] * 1000).toISOString(), p[0],
+            num(p[1]), num(p[2]), num(p[3]),
+            (ec === null) ? '' : String(parseFloat((ec * 1000).toFixed(3))),
+            num(p[4])
+          ].join(','));
+        });
+      } else {
+        lines = ['data_ora_iso,epoch,temp_aria_c,umidita_aria_pct,vpd_kpa,riscaldatore_acceso_pct_finestra,target_attivo_c'];
+        sec.data.points.forEach(p => {
+          lines.push([
+            new Date(p[0] * 1000).toISOString(), p[0],
+            num(p[5]), num(p[6]), num(p[7]), num(p[8]), num(p[9])
+          ].join(','));
+        });
+      }
       const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'storico-aereoponica-' + (historyData.hours || historyHours) + 'h.csv';
+      a.download = 'storico-' + (section === 'aero' ? 'aeroponica' : 'box-icontrol') +
+        '-' + (sec.data.hours || sec.hours) + 'h.csv';
       document.body.appendChild(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
-    // Statistiche live di sessione, usate finche' lo storico non e' caricato
-    // (o se il firmware non lo supporta): le card non restano mai vuote.
     function emptyLiveStats() {
       const s = {};
       HISTORY_SENSORS.forEach(cfg => {
@@ -3500,14 +3598,29 @@
       return s;
     }
     let liveStats = emptyLiveStats();
-
-    // Campione live (ogni ~1 s da handleIncomingData). Valori null = sonda
-    // guasta (flag *_ok). Se lo storico e' caricato il punto va in coda al
-    // grafico al massimo ogni 30 s e il resoconto resta quello del periodo;
-    // altrimenti grafico e card seguono il live come prima.
-    // Ultimo clima iControl da telemetria (per punti live grafico):
-    // valori solo se freschi, altrimenti null (buco, mai ripetuti).
     let mhLiveClimate = { fresh: false, air: null, humi: null, vpd: null };
+    let heaterLive = { configured: false, enabled: false, on: false,
+                       target: null, targetDay: null, targetNight: null,
+                       period: '', todayKwh: null, todayOnSec: null };
+    function updateBoxHeaterLiveSummary() {
+      const el = document.getElementById('box-heater-live-summary');
+      if (!el) return;
+      const base = 'Temperatura aria, umidità, VPD, riscaldatore e target attivo. ';
+      if (!heaterLive.configured) {
+        el.innerText = base + 'Riscaldatore non configurato: duty/target storici assenti.';
+        return;
+      }
+      const period = heaterLive.period === 'day' ? 'giorno'
+        : heaterLive.period === 'preheat' ? 'preriscaldamento' : 'notte';
+      el.innerText = base + 'Live: riscaldatore ' +
+        (!heaterLive.enabled ? 'disabilitato' : heaterLive.on ? 'ACCESO' : 'spento') +
+        ' · fascia ' + period +
+        ' · target attivo ' + (heaterLive.target === null ? '--' : heaterLive.target.toFixed(1) + ' °C') +
+        ' (giorno ' + (heaterLive.targetDay === null ? '--' : heaterLive.targetDay.toFixed(1)) +
+        ' / notte ' + (heaterLive.targetNight === null ? '--' : heaterLive.targetNight.toFixed(1)) + ' °C)' +
+        ' · oggi ' + (heaterLive.todayKwh === null ? '--' : heaterLive.todayKwh.toFixed(2) + ' kWh stimati') + '.';
+    }
+
     function addDataPoint(timeStr, temp, ph, ec, level) {
       const epoch = Math.floor(Date.now() / 1000);
       const ecMs = validNum(ec);
@@ -3515,7 +3628,9 @@
                     (ecMs === null) ? null : ecMs * 1000, validNum(level),
                     mhLiveClimate.fresh ? mhLiveClimate.air : null,
                     mhLiveClimate.fresh ? mhLiveClimate.humi : null,
-                    mhLiveClimate.fresh ? mhLiveClimate.vpd : null];
+                    mhLiveClimate.fresh ? mhLiveClimate.vpd : null,
+                    heaterLive.configured ? (heaterLive.on ? 100 : 0) : null,
+                    heaterLive.configured ? heaterLive.target : null];
       lastLivePoint = { epoch: epoch, temp: vals[0], ph: vals[1],
                         ec: ecMs, level: vals[3] };
       HISTORY_SENSORS.forEach((cfg, i) => {
@@ -3527,39 +3642,50 @@
         if (s.min === null || vals[i] < s.min) s.min = vals[i];
         if (s.max === null || vals[i] > s.max) s.max = vals[i];
       });
-      if (!historyLoaded) {
-        HISTORY_SENSORS.forEach(cfg => {
-          const s = liveStats[cfg.key];
-          renderSensorStats(cfg, {
-            last: s.last, min: s.min, max: s.max,
-            avg: s.n ? s.sum / s.n : null,
-            delta: (s.n >= 2) ? s.last - s.first : null,
-            faultPct: s.total ? s.faults * 100 / s.total : null
+      Object.keys(HISTORY_SECTIONS).forEach(section => {
+        const sec = HISTORY_SECTIONS[section];
+        const sectionVals = historySensorsFor(section)
+          .map(cfg => vals[HISTORY_SENSORS.indexOf(cfg)]);
+        if (!sec.loaded) {
+          historySensorsFor(section).forEach(cfg => {
+            const s = liveStats[cfg.key];
+            renderSensorStats(cfg, {
+              last: s.last, min: s.min, max: s.max,
+              avg: s.n ? s.sum / s.n : null,
+              delta: (s.n >= 2) ? s.last - s.first : null,
+              faultPct: s.total ? s.faults * 100 / s.total : null
+            });
           });
-        });
-        pushChartPoint(epoch, vals, timeStr, 120);
-      } else if (epoch - lastLiveAppendEpoch >= 30) {
-        const step = historyData ? validNum(historyData.step_sec) : null;
-        pushChartPoint(epoch, vals, formatHistoryLabel(epoch, historyHours),
-                       step ? step * 2.5 : 900);
-        lastLiveAppendEpoch = epoch;
-      }
+          pushChartPoint(section, epoch, sectionVals, timeStr, 120);
+        } else if (epoch - sec.lastLiveAppendEpoch >= 30) {
+          const step = sec.data ? validNum(sec.data.step_sec) : null;
+          pushChartPoint(section, epoch, sectionVals,
+                         formatHistoryLabel(epoch, sec.hours),
+                         step ? step * 2.5 : 900);
+          sec.lastLiveAppendEpoch = epoch;
+        }
+      });
     }
 
-    function clearChart() {
-      historyData = null;
-      historyLoaded = false;
-      chartEpochs = [];
+    function clearChart(section) {
+      const sections = section ? [section] : Object.keys(HISTORY_SECTIONS);
       liveStats = emptyLiveStats();
-      if (chart) {
-        chart.data.labels = [];
-        chart.data.datasets.forEach(d => { d.data = []; });
-        chart.update();
-      }
-      HISTORY_SENSORS.forEach(cfg => renderSensorStats(cfg, {}));
-      const csvBtn = document.getElementById('history-csv-btn');
-      if (csvBtn) csvBtn.disabled = true;
-      setHistoryStatus('Tracciato pulito: premi Aggiorna per ricaricare lo storico.');
+      sections.forEach(name => {
+        const sec = HISTORY_SECTIONS[name];
+        if (!sec) return;
+        sec.data = null;
+        sec.loaded = false;
+        sec.epochs = [];
+        if (sec.chart) {
+          sec.chart.data.labels = [];
+          sec.chart.data.datasets.forEach(d => { d.data = []; });
+          sec.chart.update();
+        }
+        historySensorsFor(name).forEach(cfg => renderSensorStats(cfg, {}));
+        const csvBtn = document.getElementById(name + '-history-csv-btn');
+        if (csvBtn) csvBtn.disabled = true;
+        setHistoryStatus(name, 'Tracciato pulito: premi Aggiorna per ricaricare lo storico.');
+      });
     }
 
     let isHttpPolling = false;
@@ -3907,6 +4033,15 @@
             hCfg.innerText = (rejected ? '⚠️ ' : '✅ ') + data.heater_cfg_status;
           } else hCfg.style.display = 'none';
           // Stato rapido in Dashboard
+          heaterLive = { configured: !!data.heater_configured,
+            enabled: !!data.heater_enabled, on: hOn,
+            target: validNum(data.heater_target),
+            targetDay: validNum(data.heater_target_day ?? data.heater_target),
+            targetNight: validNum(data.heater_target_night ?? data.heater_target),
+            period: data.heater_period || '',
+            todayKwh: validNum(data.heater_today_kwh),
+            todayOnSec: validNum(data.heater_today_on_sec) };
+          updateBoxHeaterLiveSummary();
           const dPill = document.getElementById('dash-heater-pill');
           dPill.innerText = hPill.innerText;
           dPill.className = hPill.className;
