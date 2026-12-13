@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login EMQX + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: d0e1597c307ac43621834db8da0fa399133b4479dd3ce37c4a7c8d3162dd492b
+     sha256 sorgente locale: cea4c9a39fde7d9e2328a60046204ad71bd2c7aa2f420816a9614a31a1ae1c4b
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -1565,9 +1565,10 @@
 
       <div id="ph-calib-mode-banner" style="background:rgba(56,189,248,.1);border:1px solid rgba(56,189,248,.45);border-radius:10px;padding:14px;margin-bottom:18px;">
         <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;">
-          <div><b id="ph-calib-mode-title">🧪 Calibrazione pH: EC attiva normalmente</b><br>
-          <small id="ph-calib-mode-text" style="color:var(--text-muted);">Premi Avvia prima di calibrare: la sonda EC viene spenta subito e non parte per massimo 30 minuti.</small></div>
-          <button id="ph-calib-mode-btn" class="btn btn-primary" onclick="togglePhCalibrationMode()">▶ Avvia calibrazione pH (EC OFF)</button>
+          <div><b id="ph-calib-mode-title">🧪 Calibrazione pH: impianto attivo normalmente</b><br>
+          <small id="ph-calib-mode-text" style="color:var(--text-muted);">Premi Avvia prima di calibrare: EC, nebulizzazione, pompe e riscaldatore si fermano per massimo 30 minuti, per la lettura più stabile possibile.</small><br>
+          <small id="ph-calib-mode-status" style="color:var(--text-muted);"></small></div>
+          <button id="ph-calib-mode-btn" class="btn btn-primary" onclick="togglePhCalibrationMode()">▶ Avvia calibrazione pH (tutto fermo)</button>
         </div>
       </div>
 
@@ -3112,7 +3113,7 @@
                          state: 'disabled', nextSec: 0, held: false,
                          ageSec: null, stability: 'none',
                          stabilitySpreadUs: null, stabilitySamples: 0 };
-    let phCalibModeState = { active: false, remainingSec: 0 };
+    let phCalibModeState = { active: false, remainingSec: 0, allStopped: false, status: '' };
     let ecPowerDirty = false;
     let ecPowerSavedAt = 0;  // salvataggio EC in attesa di conferma telemetria
     const EC_POWER_SAFE_PINS = [13, 16, 17, 21, 22, 23, 26];
@@ -3976,7 +3977,8 @@
             auto_on: 'Automatico: sotto soglia accensione',
             auto_hold_on: 'Automatico: in banda, resta acceso',
             auto_off: 'Automatico: sopra soglia spegnimento',
-            auto_hold_off: 'Automatico: in banda, resta spento'
+            auto_hold_off: 'Automatico: in banda, resta spento',
+            ph_calibration: 'Sospeso per calibrazione pH: tutto fermo'
           };
           const hOn = !!data.heater_on;
           const hTemp = (data.heater_temp === null || data.heater_temp === undefined)
@@ -4280,7 +4282,9 @@
         const calibNote = document.getElementById('calib-ec-power-note');
         if (calibNote) calibNote.style.display = ecPowerState.enabled ? 'block' : 'none';
         phCalibModeState = { active: data.ph_calib_mode === true,
-          remainingSec: Math.max(0, Math.round(numOr(data.ph_calib_remaining_sec, 0))) };
+          remainingSec: Math.max(0, Math.round(numOr(data.ph_calib_remaining_sec, 0))),
+          allStopped: data.ph_calib_all_stopped === true,
+          status: data.ph_calib_status || '' };
         const phBanner = document.getElementById('ph-calib-mode-banner');
         const phTitle = document.getElementById('ph-calib-mode-title');
         const phText = document.getElementById('ph-calib-mode-text');
@@ -4289,11 +4293,13 @@
           const mm = String(Math.floor(phCalibModeState.remainingSec / 60)).padStart(2, '0');
           const ss = String(phCalibModeState.remainingSec % 60).padStart(2, '0');
           phBanner.style.background = phCalibModeState.active ? 'rgba(34,197,94,.14)' : 'rgba(56,189,248,.1)';
-          phTitle.innerText = phCalibModeState.active ? '✅ Calibrazione pH attiva: EC spenta e sospesa' : '🧪 Calibrazione pH: EC attiva normalmente';
+          phTitle.innerText = phCalibModeState.active ? '✅ Calibrazione pH attiva: TUTTO FERMO' : '🧪 Calibrazione pH: impianto attivo normalmente';
           phText.innerText = phCalibModeState.active
-            ? 'Tempo residuo ' + mm + ':' + ss + '. Acquisisci i punti pH; premi Fine quando hai finito. Scadenza automatica 30 minuti.'
-            : 'Premi Avvia prima di calibrare: la sonda EC viene spenta subito e non parte per massimo 30 minuti.';
-          phBtn.innerText = phCalibModeState.active ? '⏹ Fine calibrazione pH (riattiva EC)' : '▶ Avvia calibrazione pH (EC OFF)';
+            ? 'Tempo residuo ' + mm + ':' + ss + '. EC, nebulizzazione, pompe e riscaldatore OFF: radici e box restano fermi al massimo 30 minuti. Acquisisci i punti pH; premi Fine quando hai finito, la ripresa è da pausa sicura.'
+            : 'Premi Avvia prima di calibrare: EC, nebulizzazione, pompe e riscaldatore si fermano per massimo 30 minuti, per la lettura più stabile possibile.';
+          const phStatus = document.getElementById('ph-calib-mode-status');
+          if (phStatus) phStatus.innerText = phCalibModeState.status || '';
+          phBtn.innerText = phCalibModeState.active ? '⏹ Fine calibrazione pH (riprendi impianto)' : '▶ Avvia calibrazione pH (tutto fermo)';
         }
       }
 
@@ -5490,9 +5496,10 @@
       const start = !phCalibModeState.active;
       if (start && ecPowerState.state === 'calibrating' &&
           !confirm('Una calibrazione EC è in corso: avviando la calibrazione pH verrà annullata senza cambiare K. Continuare?')) return;
+      if (start && !confirm('Avviare calibrazione pH con TUTTO FERMO?\n\nEC, nebulizzazione, pompe e riscaldatore resteranno OFF per massimo 30 minuti: radici e box fermi. A Fine/timeout l’impianto riprende da pausa sicura.')) return;
       sendCommand({ action: 'ph_calibration_mode', enabled: start });
       const phText = document.getElementById('ph-calib-mode-text');
-      if (phText) phText.innerText = start ? 'Avvio inviato: attendo conferma EC spenta…' : 'Fine inviata: EC riprende dopo la pausa pH…';
+      if (phText) phText.innerText = start ? 'Avvio inviato: attendo conferma tutto fermo…' : 'Fine inviata: ripresa impianto da pausa sicura…';
     }
 
     function calibratePHPoint(pointVal) {
