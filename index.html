@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login EMQX + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: c453aca6c9ad878dffa732cee90410592818590f44c06f48a0a1792ffa9c2d22
+     sha256 sorgente locale: 420e337d38145cd315cae5907333d864b4928a72b595607e4ad92797a5d430e9
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -1826,6 +1826,32 @@
 
     <!-- SCHEDA 6: CONFIGURAZIONE -->
     <div id="tab-configurazione" class="tab-pane">
+      <!-- 0. MANUTENZIONE E REGISTRO ERRORI: in cima alla scheda, visibile locale/remota -->
+      <div class="card" id="maintenance-card" style="margin-bottom: 20px;">
+        <div class="card-header"><span class="card-title">🛠️ Manutenzione e registro errori</span></div>
+        <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 15px;">Diagnostica e registro errori visibili in locale e da remoto. Riavvio ESP32 ed esportazione configurazione restano solo locali.</p>
+        <div class="stat-row"><span>Uptime / avvii:</span><b id="robust-uptime">--</b></div>
+        <div class="stat-row"><span>Motivo ultimo reset:</span><b id="robust-reset">--</b></div>
+        <div class="stat-row"><span>Ultimo riavvio controllato:</span><b id="robust-last-restart">--</b></div>
+        <div class="stat-row"><span>Supervisore:</span><b id="robust-status">--</b></div>
+        <div class="stat-row"><span>Fase loop / iControl:</span><b id="robust-phases">--</b></div>
+        <div class="stat-row"><span>Ultimo blocco:</span><b id="robust-last-block">--</b></div>
+        <div class="stat-row"><span>Heap libero / blocco max:</span><b id="robust-heap">--</b></div>
+        <h4 style="margin:16px 0 8px;">🧾 Registro errori di sistema</h4>
+        <div class="stat-row"><span>Wi-Fi:</span><b id="sys-wifi">--</b></div>
+        <div class="stat-row"><span>EMQX remoto:</span><b id="sys-mqtt">--</b></div>
+        <div class="stat-row"><span>iControl:</span><b id="sys-mh">--</b></div>
+        <div class="stat-row"><span>OTA:</span><b id="sys-ota">--</b></div>
+        <div class="stat-row"><span>LittleFS/storico:</span><b id="sys-fs">--</b></div>
+        <div class="stat-row"><span>Sensori:</span><b id="sys-sensors">--</b></div>
+        <div id="sys-events" style="font-size:0.82rem;max-height:260px;overflow:auto;border:1px solid var(--border);border-radius:10px;padding:10px;margin:10px 0;">Nessun evento ricevuto</div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;"><button class="btn btn-outline" id="btn-copy-sys-events" onclick="copySysEvents()">📋 Copia registro</button><button class="btn btn-outline" id="btn-export-sys-events" onclick="exportSysEvents()">📥 Esporta registro</button></div>
+        <div id="maintenance-local-actions" style="display: flex; gap: 12px; flex-wrap: wrap; margin-top:12px;">
+          <button class="btn btn-danger" id="btn-reboot-esp32" onclick="rebootESP32()">🔄 Riavvia ESP32</button>
+          <button class="btn btn-outline" id="btn-export-config" onclick="exportConfigJson()">📥 Esporta Configurazione JSON</button>
+        </div>
+      </div>
+
       <div class="dashboard-grid">
 
         <!-- 1. RETE WI-FI -->
@@ -2091,32 +2117,6 @@
 
       </div>
 
-      <!-- 6. STRUMENTI MANUTENZIONE -->
-      <div class="card" style="margin-top: 20px;">
-        <div class="card-header"><span class="card-title">🛠️ Strumenti di Manutenzione</span></div>
-        <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 15px;">Riavvia il modulo ESP32 da remoto o esporta la configurazione.</p>
-        <div class="stat-row"><span>Uptime / avvii:</span><b id="robust-uptime">--</b></div>
-        <div class="stat-row"><span>Motivo ultimo reset:</span><b id="robust-reset">--</b></div>
-        <div class="stat-row"><span>Ultimo riavvio controllato:</span><b id="robust-last-restart">--</b></div>
-        <div class="stat-row"><span>Supervisore:</span><b id="robust-status">--</b></div>
-        <div class="stat-row"><span>Fase loop / iControl:</span><b id="robust-phases">--</b></div>
-        <div class="stat-row"><span>Ultimo blocco:</span><b id="robust-last-block">--</b></div>
-        <div class="stat-row"><span>Heap libero / blocco max:</span><b id="robust-heap">--</b></div>
-        <h4 style="margin:16px 0 8px;">🧾 Registro errori di sistema</h4>
-        <div class="stat-row"><span>Wi-Fi:</span><b id="sys-wifi">--</b></div>
-        <div class="stat-row"><span>EMQX remoto:</span><b id="sys-mqtt">--</b></div>
-        <div class="stat-row"><span>iControl:</span><b id="sys-mh">--</b></div>
-        <div class="stat-row"><span>OTA:</span><b id="sys-ota">--</b></div>
-        <div class="stat-row"><span>LittleFS/storico:</span><b id="sys-fs">--</b></div>
-        <div class="stat-row"><span>Sensori:</span><b id="sys-sensors">--</b></div>
-        <div id="sys-events" style="font-size:0.82rem;max-height:260px;overflow:auto;border:1px solid var(--border);border-radius:10px;padding:10px;margin:10px 0;">Nessun evento ricevuto</div>
-        <div style="display:flex;gap:12px;flex-wrap:wrap;"><button class="btn btn-outline" onclick="copySysEvents()">📋 Copia registro</button><button class="btn btn-outline" onclick="exportSysEvents()">📥 Esporta registro</button></div>
-        <div style="display: flex; gap: 12px; flex-wrap: wrap;">
-          <button class="btn btn-danger" onclick="rebootESP32()">🔄 Riavvia ESP32</button>
-          <button class="btn btn-outline" onclick="exportConfigJson()">📥 Esporta Configurazione JSON</button>
-        </div>
-      </div>
-
       <!-- 7. AGGIORNAMENTO FIRMWARE DA GITHUB -->
       <div class="card" style="margin-top: 20px;">
         <div class="card-header"><span class="card-title">⬆️ Aggiornamento Firmware (GitHub)</span></div>
@@ -2268,7 +2268,8 @@
       'Configurazione Rete Wi-Fi',
       'Assegnazione Ingressi Sonde',
       'Assegnazione Uscite Valvole',
-      'Strumenti di Manutenzione',
+      // Manutenzione/registro errori: card visibile da remoto (v1.14.2);
+      // solo riavvio ESP32 ed export configurazione sono nascosti.
       'Accesso Remoto (EMQX Cloud)',
       'Accensione sonda EC a comando'
       // Mars Hydro iControl: card visibile da remoto, ma form
@@ -2823,14 +2824,15 @@
           'il resto come in locale. Restano disponibili solo dalla ' +
           'dashboard in rete di casa: configurazione Wi-Fi, assegnazione ' +
           'pin sonde/valvole, accensione sonda EC a comando (GPIO e ' +
-          'tempi), riavvio ESP32, token GitHub e credenziali EMQX ' +
+          'tempi), riavvio ESP32, esportazione configurazione, ' +
+          'token GitHub e credenziali EMQX ' +
           'dell\'ESP32. Le credenziali MarsPro iControl si inseriscono ' +
           'da remoto solo nella finestra sicura di 15 minuti della sua ' +
           'card. Lo stato EC (spenta/accesa, valore tenuto, ' +
           'prossima misura) resta visibile nelle card sensori. ' +
-          'Controllo e installazione ' +
-          'degli aggiornamenti firmware sono invece disponibili qui ' +
-          'sotto, nella card dedicata.</p>';
+          'Diagnostica e registro errori sono visibili qui sopra in ' +
+          'Manutenzione. Controllo e installazione degli ' +
+          'aggiornamenti firmware sono disponibili nella card dedicata.</p>';
         firstHidden.parentNode.insertBefore(note, firstHidden);
       }
     }
@@ -2926,6 +2928,36 @@
       refreshMhSetupUi();
     }
 
+
+    // Manutenzione visibile da remoto (v1.14.2): diagnostica e
+    // registro errori restano leggibili/copiabili/esportabili; solo
+    // riavvio ESP32 ed export configurazione sono azioni locali.
+    // reboot_esp32 resta anche bloccata in LOCAL_ONLY_ACTIONS.
+    function prepareRemoteMaintenanceCard() {
+      ['maintenance-local-actions', 'btn-reboot-esp32', 'btn-export-config']
+        .forEach(function (id) {
+          var node = el(id);
+          if (node) {
+            node.style.display = 'none';
+            node.disabled = true;
+          }
+        });
+      ['btn-copy-sys-events', 'btn-export-sys-events'].forEach(function (id) {
+        var node = el(id);
+        if (node) node.disabled = false;
+      });
+      var card = el('maintenance-card');
+      if (card && !el('remote-maintenance-note')) {
+        var note = document.createElement('p');
+        note.id = 'remote-maintenance-note';
+        note.className = 'remote-local-only-note';
+        note.innerText = 'Da remoto puoi leggere, copiare ed esportare ' +
+          'il registro errori. Riavvio ESP32 ed esportazione ' +
+          'configurazione restano solo dalla dashboard locale.';
+        card.appendChild(note);
+      }
+    }
+
     // Card firmware visibile da remoto, ma token mai modificabile:
     // nascondi spiegazione, campo e Salva Token; lascia versione,
     // ultima release, stato token (solo impostato si/no), esito e i
@@ -2982,6 +3014,7 @@
 
     function initRemoteUi() {
       hideLocalOnlyCards();
+      prepareRemoteMaintenanceCard();
       prepareRemoteFirmwareCard();
       prepareRemoteMhCard();
       // Countdown finestra tra una telemetria e l'altra (2 s): a zero
