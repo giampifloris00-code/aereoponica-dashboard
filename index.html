@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login EMQX + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: cea4c9a39fde7d9e2328a60046204ad71bd2c7aa2f420816a9614a31a1ae1c4b
+     sha256 sorgente locale: 1ab1a940ee85b673b66e08b9281b8b04b3f22e323f0a22edb1356f2ed1940139
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -1553,6 +1553,7 @@
             🧪 Lettura Tensione Sonda pH-4502C (Pin Po - GPIO 34)
           </div>
           <div class="voltage-display-big" id="calib-live-v">2.500 V (2500 mV)</div>
+          <div id="calib-ph-stability" style="font-weight:700;margin:6px 0;">Stabilità pH: attendo finestra 10 s…</div>
           <small style="color: var(--text-muted); font-size: 0.75rem;">
             💡 Consiglio Hardware: in tampone pH 7.00, regola il <b>trimmer blu vicino al BNC</b> finché non leggi circa 2.50V.
           </small>
@@ -1579,7 +1580,7 @@
           <button class="btn btn-outline" style="font-size: 0.78rem;" onclick="resetCalibration()">Ripristina Default</button>
         </div>
         <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 20px;">
-          Procedura: risciacqua la sonda in acqua distillata e asciuga tamponando delicatamente prima di immergere in ciascun tampone. Puoi usare <b>Acquisisci</b> per leggere la tensione live, oppure digitare manualmente il valore nel campo <b>Tensione manuale</b> e premere <b>Salva Tensione</b>. Il campo accetta sia volt (es. <b>2.500</b>) sia millivolt (es. <b>2500</b>).
+          Procedura: risciacqua la sonda in acqua distillata e asciuga tamponando delicatamente prima di immergere in ciascun tampone. <b>Acquisisci</b> salva solo se la tensione filtrata è stabile negli ultimi 10 s (spread max-min ≤ 5,0 mV); altrimenti viene rifiutata con messaggio. In alternativa digita manualmente il valore nel campo <b>Tensione manuale</b> e premi <b>Salva Tensione</b>. Il campo accetta sia volt (es. <b>2.500</b>) sia millivolt (es. <b>2500</b>).
         </p>
 
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px;">
@@ -2098,6 +2099,8 @@
         <div class="stat-row"><span>Motivo ultimo reset:</span><b id="robust-reset">--</b></div>
         <div class="stat-row"><span>Ultimo riavvio controllato:</span><b id="robust-last-restart">--</b></div>
         <div class="stat-row"><span>Supervisore:</span><b id="robust-status">--</b></div>
+        <div class="stat-row"><span>Fase loop / iControl:</span><b id="robust-phases">--</b></div>
+        <div class="stat-row"><span>Ultimo blocco:</span><b id="robust-last-block">--</b></div>
         <div class="stat-row"><span>Heap libero / blocco max:</span><b id="robust-heap">--</b></div>
         <div style="display: flex; gap: 12px; flex-wrap: wrap;">
           <button class="btn btn-danger" onclick="rebootESP32()">🔄 Riavvia ESP32</button>
@@ -3802,7 +3805,19 @@
           data.last_restart_reason || 'nessuno';
       }
       if (data.robust_status !== undefined) {
-        document.getElementById('robust-status').innerText = data.robust_status;
+        document.getElementById('robust-status').innerText = data.robust_status +
+          (data.robust_safe_mode ? ' · MODALITÀ SICURA' : '');
+      }
+      if (data.loop_phase !== undefined) {
+        document.getElementById('robust-phases').innerText =
+          data.loop_phase + ' / ' + (data.mh_phase || '--') +
+          ' · supervisore ' + (data.supervisor_age_sec ?? '--') + ' s fa';
+      }
+      if (data.last_block_phase !== undefined) {
+        document.getElementById('robust-last-block').innerText =
+          data.last_block_phase ? (data.last_block_phase + ' · uptime ' +
+            (data.last_block_uptime_sec || 0) + ' s · watchdog #' +
+            (data.watchdog_restarts || 0)) : 'nessuno';
       }
       if (data.heap_free !== undefined) {
         document.getElementById('robust-heap').innerText =
@@ -4341,6 +4356,22 @@
           (probeHoldState.ph
             ? (probeHoldState.reason === 'ec' ? ' ⏸ tenuta (misura EC)' : ' ⏸ tenuta (pompa miscelazione)')
             : '');
+      }
+      const phStabEl = document.getElementById('calib-ph-stability');
+      if (phStabEl) {
+        const spread = numOr(data.ph_stability_spread_mv, 0);
+        const samples = Math.round(numOr(data.ph_stability_samples, 0));
+        const span = numOr(data.ph_stability_span_sec, 0);
+        if (data.ph_stability_ready === true) {
+          phStabEl.style.color = 'var(--accent-green)';
+          phStabEl.innerText = '✅ Stabilità pH OK: spread ' + spread.toFixed(1) + ' mV in 10 s (' + samples + ' campioni). Acquisizione consentita.';
+        } else if (data.ph_stability_sufficient === true) {
+          phStabEl.style.color = '#f87171';
+          phStabEl.innerText = '❌ Stabilità pH insufficiente: spread ' + spread.toFixed(1) + ' mV in 10 s (max 5,0 mV). Acquisizione rifiutata.';
+        } else {
+          phStabEl.style.color = 'var(--accent-amber)';
+          phStabEl.innerText = '⏳ Stabilità pH: raccolgo finestra 10 s (' + samples + ' campioni, ' + span.toFixed(1) + ' s). Attendi sonda/cavi fermi.';
+        }
       }
 
       if (data.calib_v7 !== undefined) {
@@ -5518,9 +5549,8 @@
       }
       phVoltageDirty[key] = false;
       const status = document.getElementById('calib-ph-status-' + key);
-      if (status) { status.style.color = 'var(--accent-blue)'; status.innerText = 'Acquisizione live inviata...'; }
+      if (status) { status.style.color = 'var(--accent-blue)'; status.innerText = 'Verifica stabilità 10 s e acquisizione inviate…'; }
       sendCommand({ action: "calibrate_ph_point", point: pointVal });
-      alert(`Acquisizione punto pH ${pointVal} inviata all'ESP32!`);
     }
 
     function savePHPointVoltage(pointVal) {
