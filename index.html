@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login EMQX + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: 1ab1a940ee85b673b66e08b9281b8b04b3f22e323f0a22edb1356f2ed1940139
+     sha256 sorgente locale: c453aca6c9ad878dffa732cee90410592818590f44c06f48a0a1792ffa9c2d22
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -2102,6 +2102,15 @@
         <div class="stat-row"><span>Fase loop / iControl:</span><b id="robust-phases">--</b></div>
         <div class="stat-row"><span>Ultimo blocco:</span><b id="robust-last-block">--</b></div>
         <div class="stat-row"><span>Heap libero / blocco max:</span><b id="robust-heap">--</b></div>
+        <h4 style="margin:16px 0 8px;">🧾 Registro errori di sistema</h4>
+        <div class="stat-row"><span>Wi-Fi:</span><b id="sys-wifi">--</b></div>
+        <div class="stat-row"><span>EMQX remoto:</span><b id="sys-mqtt">--</b></div>
+        <div class="stat-row"><span>iControl:</span><b id="sys-mh">--</b></div>
+        <div class="stat-row"><span>OTA:</span><b id="sys-ota">--</b></div>
+        <div class="stat-row"><span>LittleFS/storico:</span><b id="sys-fs">--</b></div>
+        <div class="stat-row"><span>Sensori:</span><b id="sys-sensors">--</b></div>
+        <div id="sys-events" style="font-size:0.82rem;max-height:260px;overflow:auto;border:1px solid var(--border);border-radius:10px;padding:10px;margin:10px 0;">Nessun evento ricevuto</div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;"><button class="btn btn-outline" onclick="copySysEvents()">📋 Copia registro</button><button class="btn btn-outline" onclick="exportSysEvents()">📥 Esporta registro</button></div>
         <div style="display: flex; gap: 12px; flex-wrap: wrap;">
           <button class="btn btn-danger" onclick="rebootESP32()">🔄 Riavvia ESP32</button>
           <button class="btn btn-outline" onclick="exportConfigJson()">📥 Esporta Configurazione JSON</button>
@@ -3818,6 +3827,19 @@
           data.last_block_phase ? (data.last_block_phase + ' · uptime ' +
             (data.last_block_uptime_sec || 0) + ' s · watchdog #' +
             (data.watchdog_restarts || 0)) : 'nessuno';
+      }
+      if (data.sys_events !== undefined) {
+        const setSys=(id,v)=>{const e=document.getElementById(id); if(e)e.innerText=v||'--';};
+        setSys('sys-wifi',data.sys_wifi_status); setSys('sys-mqtt',data.sys_mqtt_status);
+        setSys('sys-mh',data.sys_mh_status); setSys('sys-ota',data.sys_ota_status);
+        setSys('sys-fs',data.sys_fs_status); setSys('sys-sensors',data.sys_sensors_status);
+        window._sysEvents=data.sys_events||[];
+        const box=document.getElementById('sys-events');
+        if(box) box.innerHTML=window._sysEvents.length?window._sysEvents.map(e=>{
+          const when=e.epoch?new Date(e.epoch*1000).toLocaleString('it-IT'):('uptime '+e.up_s+' s');
+          const esc=x=>String(x||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+          return '<div style="padding:6px 0;border-bottom:1px solid var(--border);"><b>'+esc(e.severity)+'</b> · '+esc(e.source)+' · '+esc(when)+'<br>'+esc(e.message)+'</div>';
+        }).join(''):'Nessun evento';
       }
       if (data.heap_free !== undefined) {
         document.getElementById('robust-heap').innerText =
@@ -5630,6 +5652,9 @@
       alert(`Calibrazione temperatura con target ${target.toFixed(1)} °C inviata all'ESP32!`);
     }
 
+    function sysEventsText(){return (window._sysEvents||[]).map(e=>((e.epoch?new Date(e.epoch*1000).toISOString():'uptime '+e.up_s+'s')+' ['+e.severity+'] '+e.source+': '+e.message)).join('\n');}
+    async function copySysEvents(){try{await navigator.clipboard.writeText(sysEventsText());alert('Registro copiato');}catch(e){alert(sysEventsText()||'Nessun evento');}}
+    function exportSysEvents(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([sysEventsText()],{type:'text/plain'}));a.download='registro-errori-aereoponica.txt';a.click();}
     function resetTempCalib() {
       if (confirm("Vuoi ripristinare l'offset di temperatura a 0.0 °C?")) {
         sendCommand({ action: "reset_temp_calib" });
