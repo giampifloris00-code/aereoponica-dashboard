@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login EMQX + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: 420e337d38145cd315cae5907333d864b4928a72b595607e4ad92797a5d430e9
+     sha256 sorgente locale: 65205dbe27adc9cd32c88ef340c2f0c072a8cfa2892afefb89c65b72ee76ad1d
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -855,14 +855,14 @@
     <div id="tab-dashboard" class="tab-pane active">
       <div class="dashboard-grid">
         <div class="card" style="--card-accent: var(--accent-cyan);">
-          <div class="card-header"><span class="card-title">🌡️ Temp. Soluzione</span><span class="indicator-pill" id="temp-pill">Ottimale</span></div>
+          <div class="card-header"><span class="card-title">🌡️ Temp. Soluzione</span><span class="indicator-pill" id="temp-pill">Attesa dati</span></div>
           <div class="card-value-group"><span class="card-value" id="val-temp">--.-</span><span class="card-unit">°C</span></div>
           <div class="range-bar"><div class="range-fill" id="temp-bar" style="width: 50%; background: var(--accent-cyan);"></div></div>
           <div class="range-labels"><span>10°C</span><span>Target: 18 - 22°C</span><span>35°C</span></div>
         </div>
 
         <div class="card" style="--card-accent: var(--accent-green);">
-          <div class="card-header"><span class="card-title">🧪 pH Soluzione (pH-4502C)</span><span class="indicator-pill" id="ph-pill">Ottimale</span></div>
+          <div class="card-header"><span class="card-title">🧪 pH Soluzione (pH-4502C)</span><span class="indicator-pill" id="ph-pill">Attesa dati</span></div>
           <div class="card-value-group"><span class="card-value" id="val-ph">-.--</span><span class="card-unit">pH</span></div>
           <div class="range-bar"><div class="range-fill" id="ph-bar" style="width: 60%; background: var(--accent-green);"></div></div>
           <div class="range-labels"><span>pH 4.0</span><span>Target: 5.5 - 6.5</span><span>pH 10.0</span></div>
@@ -870,7 +870,7 @@
 
         <!-- EC CARD NATIVA -->
         <div class="card" style="--card-accent: var(--accent-amber);">
-          <div class="card-header"><span class="card-title">⚡ Conducibilità Elettrica (EC)</span><span class="indicator-pill" id="ec-pill">Ottimale</span></div>
+          <div class="card-header"><span class="card-title">⚡ Conducibilità Elettrica (EC)</span><span class="indicator-pill" id="ec-pill">Attesa dati</span></div>
           <div class="card-value-group"><span class="card-value" id="val-ec">----</span><span class="card-unit">µS/cm</span></div>
           <div class="range-bar"><div class="range-fill" id="ec-bar" style="width: 50%; background: var(--accent-amber);"></div></div>
           <div class="range-labels">
@@ -882,7 +882,7 @@
 
         <!-- LIVELLO ACQUA CARD -->
         <div class="card" style="--card-accent: var(--accent-blue);">
-          <div class="card-header"><span class="card-title">💧 Livello Acqua Serbatoio</span><span class="indicator-pill" id="wl-pill">Ottimale</span></div>
+          <div class="card-header"><span class="card-title">💧 Livello Acqua Serbatoio</span><span class="indicator-pill" id="wl-pill">Attesa dati</span></div>
           <div class="card-value-group"><span class="card-value" id="val-wl">--.-</span><span class="card-unit">%</span></div>
           <div class="range-bar"><div class="range-fill" id="wl-bar" style="width: 50%; background: var(--accent-blue);"></div></div>
           <div class="range-labels">
@@ -3293,6 +3293,21 @@
       const n = (v === null || v === undefined || v === '') ? NaN : Number(v);
       return isFinite(n) ? n : null;
     }
+    // Helper globale telemetria: deve restare fuori dai blocchi
+    // condizionali, altrimenti sezioni successive (EC/livello/uptime)
+    // muoiono con ReferenceError a ogni state.
+    function numOr(v, fallback) {
+      const n = validNum(v);
+      return n === null ? fallback : n;
+    }
+    function formatUptimeSec(v) {
+      const sec = Math.max(0, Math.floor(numOr(v, 0)));
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const ss = sec % 60;
+      return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') +
+        ':' + String(ss).padStart(2, '0');
+    }
     function pad2(n) { return String(n).padStart(2, '0'); }
     function formatHistoryLabel(epoch, hours) {
       const d = new Date(epoch * 1000);
@@ -3835,9 +3850,13 @@
         document.getElementById('fw-version').innerText = 'v' + data.fw_version;
       }
       // Diagnostica robustezza v1.11.1 (supervisore/riavvii/heap)
-      if (data.uptime_sec !== undefined) {
+      if (data.uptime_sec !== undefined || data.uptime !== undefined) {
+        const uptimeText = data.uptime_sec !== undefined
+          ? formatUptimeSec(data.uptime_sec) : data.uptime;
         document.getElementById('robust-uptime').innerText =
-          (data.uptime || '--') + ' · avvio #' + (data.boot_count || '--');
+          uptimeText + ' · avvio #' + (data.boot_count || '--');
+        const headerUptime = document.getElementById('uptime-display');
+        if (headerUptime) headerUptime.innerText = uptimeText;
       }
       if (data.reset_reason !== undefined) {
         document.getElementById('robust-reset').innerText = data.reset_reason;
@@ -4262,10 +4281,6 @@
       // solo se l'utente non sta editando (dirty/focus), come per le soglie.
       if (data.ec_power_enabled !== undefined ||
           data.ec_power_state !== undefined || data.ec_held !== undefined) {
-        const numOr = (v, fallback) => {
-          const n = Number(v);
-          return (v === undefined || v === null || !isFinite(n)) ? fallback : n;
-        };
         ecPowerState = {
           enabled: data.ec_power_enabled === true,
           activeHigh: data.ec_power_active_high === true,
@@ -4407,7 +4422,7 @@
 
       if (data.raw_v_ph !== undefined) {
         const mv = Math.round(data.raw_v_ph * 1000);
-        document.getElementById('calib-live-v').innerText = `${data.raw_v_ph.toFixed(3)} V (${mv} mV)` +
+        document.getElementById('calib-live-v').innerText = `${numOr(data.raw_v_ph, 0).toFixed(3)} V (${mv} mV)` +
           (probeHoldState.ph
             ? (probeHoldState.reason === 'ec' ? ' ⏸ tenuta (misura EC)' : ' ⏸ tenuta (pompa miscelazione)')
             : '');
@@ -4430,50 +4445,53 @@
       }
 
       if (data.calib_v7 !== undefined) {
-        document.getElementById('val-saved-v7').innerText = data.calib_v7.toFixed(3) + ' V';
+        document.getElementById('val-saved-v7').innerText = numOr(data.calib_v7, 0).toFixed(3) + ' V';
         const v7Input = document.getElementById('calib-ph-v7');
-        if (v7Input && !phVoltageDirty.v7 && document.activeElement !== v7Input) v7Input.value = data.calib_v7.toFixed(3);
+        if (v7Input && !phVoltageDirty.v7 && document.activeElement !== v7Input) v7Input.value = numOr(data.calib_v7, 0).toFixed(3);
       }
       if (data.calib_v4 !== undefined) {
-        document.getElementById('val-saved-v4').innerText = data.calib_v4.toFixed(3) + ' V';
+        document.getElementById('val-saved-v4').innerText = numOr(data.calib_v4, 0).toFixed(3) + ' V';
         const v4Input = document.getElementById('calib-ph-v4');
-        if (v4Input && !phVoltageDirty.v4 && document.activeElement !== v4Input) v4Input.value = data.calib_v4.toFixed(3);
+        if (v4Input && !phVoltageDirty.v4 && document.activeElement !== v4Input) v4Input.value = numOr(data.calib_v4, 0).toFixed(3);
       }
       if (data.calib_v10 !== undefined) {
-        document.getElementById('val-saved-v10').innerText = data.calib_v10.toFixed(3) + ' V';
+        document.getElementById('val-saved-v10').innerText = numOr(data.calib_v10, 0).toFixed(3) + ' V';
         const v10Input = document.getElementById('calib-ph-v10');
-        if (v10Input && !phVoltageDirty.v10 && document.activeElement !== v10Input) v10Input.value = data.calib_v10.toFixed(3);
+        if (v10Input && !phVoltageDirty.v10 && document.activeElement !== v10Input) v10Input.value = numOr(data.calib_v10, 0).toFixed(3);
       }
-      if (data.ph_efficiency !== undefined) document.getElementById('calib-efficiency').innerText = data.ph_efficiency.toFixed(1) + '%';
+      if (data.ph_efficiency !== undefined) document.getElementById('calib-efficiency').innerText = numOr(data.ph_efficiency, 0).toFixed(1) + '%';
 
       // Aggiornamento EC (espressa in µS/cm, con equivalente in mS/cm e stima TDS)
       if (data.ec !== undefined) {
-        const ecVal = Number(data.ec);
+        const ecVal = validNum(data.ec);
+        const ecHasValue = ecVal !== null && data.ec_valid !== false;
         const ec_uS = Math.round(ecVal * 1000);
         const ec_mS = ecVal;
         const ppm = Math.round(ecVal * 500);
 
         const ecDisplayEl = document.getElementById('val-ec');
-        if (ecDisplayEl) ecDisplayEl.innerText = ec_uS.toFixed(0);
+        if (ecDisplayEl) ecDisplayEl.innerText = ecHasValue ? ec_uS.toFixed(0) : '----';
 
         const ecFill = Math.min(Math.max((ec_uS / 3500) * 100, 0), 100);
         const ecBarEl = document.getElementById('ec-bar');
         if (ecBarEl) ecBarEl.style.width = ecFill + '%';
 
         const ecMsLabelEl = document.getElementById('ec-ms-label');
-        if (ecMsLabelEl) ecMsLabelEl.innerText = `${ec_mS.toFixed(2)} mS/cm`;
+        if (ecMsLabelEl) ecMsLabelEl.innerText = ecHasValue ? `${ec_mS.toFixed(2)} mS/cm` : '-- mS/cm';
 
         const ppmEl = document.getElementById('ppm-val');
-        if (ppmEl) ppmEl.innerText = `~${ppm} ppm`;
+        if (ppmEl) ppmEl.innerText = ecHasValue ? `~${ppm} ppm` : '-- ppm';
 
         const ecPill = document.getElementById('ec-pill');
         // Attenuato sia in hold pompa sia tra le misure EC a comando.
         if (ecDisplayEl) ecDisplayEl.style.opacity =
           (probeHoldState.ec || ecPowerState.held) ? '0.55' : '1';
         if (ecPill) {
-          if (data.ec_valid === false) {
-            if (ecDisplayEl) ecDisplayEl.innerText = '--';
+          if (!ecHasValue) {
+            if (ecDisplayEl) ecDisplayEl.innerText = '----';
             if (ecBarEl) ecBarEl.style.width = '0%';
+            if (ecMsLabelEl) ecMsLabelEl.innerText = '-- mS/cm';
+            if (ppmEl) ppmEl.innerText = '-- ppm';
             ecPill.innerText = probeHoldState.ec
               ? "⏸ In attesa: pompa di miscelazione"
               : (ecPowerState.enabled
@@ -4498,8 +4516,10 @@
               ? "⏸ Valore tenuto: assestamento sonda EC"
               : ecPowerState.state === 'waiting_pump'
                 ? "⏸ Valore tenuto: in attesa pompa di miscelazione"
-                : "⏸ Valore tenuto: prossima misura tra " +
-                  ecPowerState.nextSec + " s") +
+                : "⏸ Valore tenuto" +
+                  (ecPowerState.ageSec !== null
+                    ? " di " + ecPowerState.ageSec + " s fa" : "") +
+                  ": prossima misura tra " + ecPowerState.nextSec + " s") +
               (ecPowerState.stability === 'unstable'
                 ? " · ⚠️ ultima misura non stabilizzata" : "");
             ecPill.className = "indicator-pill warning";
@@ -4520,38 +4540,44 @@
         // Scheda Calibrazione
         const calibEcEl = document.getElementById('calib-ec-reading');
         if (calibEcEl) {
-          calibEcEl.innerText = ec_uS.toFixed(0) + ' µS/cm' +
-            (ecPowerState.held ? ' ⏸ (ultima misura)' : '');
+          calibEcEl.innerText = ecHasValue
+            ? ec_uS.toFixed(0) + ' µS/cm' +
+              (ecPowerState.held ? ' ⏸ (ultima misura' +
+                (ecPowerState.ageSec !== null ? ' ' + ecPowerState.ageSec + ' s fa' : '') + ')' : '')
+            : '---- µS/cm (in attesa prima misura)';
           calibEcEl.style.opacity = ecPowerState.held ? '0.55' : '1';
         }
         const calibEcMsEl = document.getElementById('calib-ec-ms');
-        if (calibEcMsEl) calibEcMsEl.innerText = ec_mS.toFixed(2) + ' mS/cm';
+        if (calibEcMsEl) calibEcMsEl.innerText = ecHasValue ? ec_mS.toFixed(2) + ' mS/cm' : '-- mS/cm';
         const calibEcPpmEl = document.getElementById('calib-ec-ppm');
-        if (calibEcPpmEl) calibEcPpmEl.innerText = `~${ppm} ppm`;
+        if (calibEcPpmEl) calibEcPpmEl.innerText = ecHasValue ? `~${ppm} ppm` : '-- ppm';
       }
 
-      if (data.raw_v_ec !== undefined) document.getElementById('calib-v-ec').innerText = data.raw_v_ec.toFixed(2) + ' V';
-      if (data.calib_ec_k !== undefined) document.getElementById('calib-ec-k').innerText = data.calib_ec_k.toFixed(3);
+      if (data.raw_v_ec !== undefined) document.getElementById('calib-v-ec').innerText = numOr(data.raw_v_ec, 0).toFixed(2) + ' V';
+      if (data.calib_ec_k !== undefined) document.getElementById('calib-ec-k').innerText = numOr(data.calib_ec_k, 0).toFixed(3);
 
       // Aggiornamento Livello Acqua (percentuale, ADC grezzo e calibrazione)
       if (data.waterLevel !== undefined) {
-        const wl = Math.min(Math.max(Number(data.waterLevel), 0), 100);
+        const wlRawNum = validNum(data.waterLevel);
+        const wl = wlRawNum === null ? 0 : Math.min(Math.max(wlRawNum, 0), 100);
+        const wlHasValue = wlRawNum !== null && data.wl_ok !== false;
         const wlValEl = document.getElementById('val-wl');
         const wlBarEl = document.getElementById('wl-bar');
         const wlPill = document.getElementById('wl-pill');
-        if (wlValEl) wlValEl.innerText = wl.toFixed(1);
-        if (wlBarEl) wlBarEl.style.width = wl + '%';
+        if (wlValEl) wlValEl.innerText = wlHasValue ? wl.toFixed(1) : '--.-';
+        if (wlBarEl) wlBarEl.style.width = (wlHasValue ? wl : 0) + '%';
         if (wlPill) {
-          if (data.wl_ok === false) {
-            if (wlValEl) wlValEl.innerText = '--';
+          if (!wlHasValue) {
+            if (wlValEl) wlValEl.innerText = '--.-';
             if (wlBarEl) wlBarEl.style.width = '0%';
-            wlPill.innerText = "Sensore guasto"; wlPill.className = "indicator-pill danger";
+            wlPill.innerText = data.wl_ok === false ? "Sensore guasto" : "Attesa dati";
+            wlPill.className = "indicator-pill " + (data.wl_ok === false ? "danger" : "warning");
           } else if (wl >= 50) { wlPill.innerText = "Ottimale"; wlPill.className = "indicator-pill"; }
           else if (wl >= 25) { wlPill.innerText = "Basso"; wlPill.className = "indicator-pill warning"; }
           else { wlPill.innerText = "Critico"; wlPill.className = "indicator-pill danger"; }
         }
         const calibWlEl = document.getElementById('calib-wl-reading');
-        if (calibWlEl) calibWlEl.innerText = wl.toFixed(1) + ' %';
+        if (calibWlEl) calibWlEl.innerText = wlHasValue ? wl.toFixed(1) + ' %' : '--.- %';
       }
 
       if (data.waterLevelRaw !== undefined) {
@@ -4682,7 +4708,10 @@
               ' ' + data.mist_spray_sec + 's / ' + data.mist_pause_sec + 's';
         }
       }
-      if (data.uptime) document.getElementById('uptime-display').innerText = data.uptime;
+      if (data.uptime_sec !== undefined || data.uptime) {
+        document.getElementById('uptime-display').innerText =
+          data.uptime_sec !== undefined ? formatUptimeSec(data.uptime_sec) : data.uptime;
+      }
       if (data.ip) {
         document.getElementById('esp-ip').innerText = data.ip;
         document.getElementById('sys-ip').innerText = data.ip;
