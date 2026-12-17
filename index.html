@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login EMQX + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: 65205dbe27adc9cd32c88ef340c2f0c072a8cfa2892afefb89c65b72ee76ad1d
+     sha256 sorgente locale: 81e28ab03654c4d1828f5c947f19601e759e692f22f27fac3e5d9cff6850cd56
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -1839,6 +1839,7 @@
         <div class="stat-row"><span>Heap libero / blocco max:</span><b id="robust-heap">--</b></div>
         <h4 style="margin:16px 0 8px;">🧾 Registro errori di sistema</h4>
         <div class="stat-row"><span>Wi-Fi:</span><b id="sys-wifi">--</b></div>
+        <div class="stat-row"><span>Dettaglio Wi-Fi:</span><b id="sys-wifi-detail">--</b></div>
         <div class="stat-row"><span>EMQX remoto:</span><b id="sys-mqtt">--</b></div>
         <div class="stat-row"><span>iControl:</span><b id="sys-mh">--</b></div>
         <div class="stat-row"><span>OTA:</span><b id="sys-ota">--</b></div>
@@ -1878,7 +1879,7 @@
           </div>
 
           <div style="background: rgba(6, 182, 212, 0.08); border: 1px solid rgba(6, 182, 212, 0.25); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; font-size: 0.8rem; color: #bae6fd;">
-            ℹ️ <b>Rete di Emergenza:</b> In caso di errore o router spento, l'ESP32 avvia l'Access Point <b>Aeroponica-ESP32</b> (password impostata in config.h) all'indirizzo <b>http://192.168.4.1</b>.
+            ℹ️ <b>Rete di Emergenza:</b> se la STA è offline da oltre 60 secondi, l'ESP32 attiva l'Access Point <b>Aeroponica-ESP32</b> in modalità AP+STA all'indirizzo <b>http://192.168.4.1</b>, continuando i tentativi di riconnessione al router con scan e backoff.
           </div>
 
           <div style="display: flex; gap: 10px; flex-wrap: wrap;">
@@ -3882,7 +3883,9 @@
       }
       if (data.sys_events !== undefined) {
         const setSys=(id,v)=>{const e=document.getElementById(id); if(e)e.innerText=v||'--';};
-        setSys('sys-wifi',data.sys_wifi_status); setSys('sys-mqtt',data.sys_mqtt_status);
+        setSys('sys-wifi',data.sys_wifi_status);
+        setSys('sys-wifi-detail', data.wifi_mode ? (data.wifi_mode+' · '+data.wifi_status+' · RSSI '+data.rssi+' dBm · ch '+data.wifi_channel+' · IP '+data.ip+' · GW '+data.wifi_gateway+' · DNS '+data.wifi_dns+' · ciclo '+data.wifi_reconnect_cycle+' · '+data.wifi_reconnect_stage+' · retry '+data.wifi_next_retry_sec+' s · scan: '+data.wifi_scan_status+' · errore: '+data.wifi_last_error) : '--');
+        setSys('sys-mqtt',data.sys_mqtt_status);
         setSys('sys-mh',data.sys_mh_status); setSys('sys-ota',data.sys_ota_status);
         setSys('sys-fs',data.sys_fs_status); setSys('sys-sensors',data.sys_sensors_status);
         window._sysEvents=data.sys_events||[];
