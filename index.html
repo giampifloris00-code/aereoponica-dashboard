@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login MQTT + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: 2eb11815f6f2482a39a9980db49386e9eed2d425045c7aab28cf18bceae94d38
+     sha256 sorgente locale: 7a1aabc38e0f3f1ad5597a1c9421fffdbf7750a895370a8a7543f0ea89f5bcab
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -1837,6 +1837,7 @@
         <div class="stat-row"><span>Fase loop / iControl:</span><b id="robust-phases">--</b></div>
         <div class="stat-row"><span>Ultimo blocco:</span><b id="robust-last-block">--</b></div>
         <div class="stat-row"><span>Heap libero / blocco max:</span><b id="robust-heap">--</b></div>
+        <div class="stat-row"><span>NVS libere (entry):</span><b id="robust-nvs-free">--</b></div>
         <div class="stat-row"><span>Liveness rete / loop:</span><b id="sys-liveness">--</b></div>
         <div class="stat-row"><span>Snapshot precedente:</span><b id="sys-diag-prev">--</b></div>
         <h4 style="margin:16px 0 8px;">🧾 Registro errori di sistema</h4>
@@ -3959,6 +3960,10 @@
         document.getElementById('robust-heap').innerText =
           Math.round(data.heap_free / 1024) + ' KB / ' +
           Math.round((data.heap_max_alloc || 0) / 1024) + ' KB';
+      }
+      if (data.nvs_free_entries !== undefined) {
+        const nvsEl = document.getElementById('robust-nvs-free');
+        if (nvsEl) nvsEl.innerText = data.nvs_free_entries + ' entry';
       }
       if (data.gh_token_set !== undefined) {
         document.getElementById('gh-token-status').innerText = data.gh_token_set ? 'Impostato ✓' : 'Non impostato';
