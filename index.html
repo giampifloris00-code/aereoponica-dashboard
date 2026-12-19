@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login MQTT + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: 45ce359ba5b3967a69c48573a816c50769dd7d9826e4863f2931710aa8db5fae
+     sha256 sorgente locale: 2eb11815f6f2482a39a9980db49386e9eed2d425045c7aab28cf18bceae94d38
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -3874,7 +3874,16 @@
           try {
             const data = JSON.parse(event.data);
             handleIncomingData(data);
-          } catch(e) { console.error("JSON error:", e); }
+          } catch(e) {
+            // v1.15.1: telemetria invalida mai silenziosa. Mostra errore,
+            // sblocca pulsante Aggiorna (recovery OTA) e prova HTTP.
+            console.error("Telemetria invalida:", e);
+            const st = document.getElementById('upd-status');
+            if (st) st.innerText = '⚠️ Telemetria ESP non valida: controlla aggiornamenti firmware o ricarica. (' + e.message + ')';
+            const b = document.getElementById('btn-do-update');
+            if (b) { b.style.display = ''; b.disabled = false; b.innerText = '⬆️ Aggiorna Ora (recovery)'; }
+            fetchStatusHttp();
+          }
         };
 
         ws.onclose = function() {
