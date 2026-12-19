@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login MQTT + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: 3648978fcb8a9f2faf17f453d2393db1a909f6bd9e5e91bfe64e1be47112df3d
+     sha256 sorgente locale: 45ce359ba5b3967a69c48573a816c50769dd7d9826e4863f2931710aa8db5fae
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -2229,6 +2229,45 @@
         <button class="btn btn-primary" onclick="saveEcPowerConfig()">💾 Salva accensione EC</button>
         <div id="ec-power-status" style="font-size: 0.82rem; color: var(--text-muted); margin-top: 8px;"></div>
       </div>
+
+      <!-- 11. DISPLAY NEXTION NX4832F035 (solo locale) -->
+      <div class="card" style="margin-top: 20px; --card-accent: var(--accent-cyan);">
+        <div class="card-header">
+          <span class="card-title">🖥️ Display Nextion NX4832F035</span>
+          <span class="indicator-pill warning" id="nextion-pill">In attesa</span>
+        </div>
+        <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 10px;">
+          Display touch locale opzionale su UART2. Default: Nextion TX → ESP32 GPIO 16 (RX),
+          ESP32 GPIO 21 (TX) → Nextion RX, 5 V / 500 mA e GND comune. Senza config salvata parte
+          già abilitato RX16/TX21, 9600 baud, luminosità 80%: non devi impostare i GPIO.
+          Se salvi una scelta diversa, anche disabilitato, viene preservata. Display assente o
+          scollegato non blocca l'impianto. Progetto pagine/componenti in NEXTION.md.
+        </p>
+        <div class="stat-row"><span>Stato live:</span><b id="nextion-live">--</b></div>
+        <div class="form-group" style="margin-top: 10px;"><label style="display: flex; align-items: center; gap: 8px;">
+          <input type="checkbox" id="nextion-enabled" checked> Abilita display Nextion</label></div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px;">
+          <div class="form-group"><label>GPIO RX ESP32 (da TX display):</label>
+            <select id="nextion-rx-pin" class="form-input">
+              <option value="16" selected>GPIO 16 (default)</option><option value="21">GPIO 21</option>
+              <option value="22">GPIO 22</option><option value="23">GPIO 23</option><option value="26">GPIO 26</option>
+            </select></div>
+          <div class="form-group"><label>GPIO TX ESP32 (a RX display):</label>
+            <select id="nextion-tx-pin" class="form-input">
+              <option value="16">GPIO 16</option><option value="21" selected>GPIO 21 (default)</option>
+              <option value="22">GPIO 22</option><option value="23">GPIO 23</option><option value="26">GPIO 26</option>
+            </select></div>
+          <div class="form-group"><label>Baud UART:</label>
+            <select id="nextion-baud" class="form-input">
+              <option value="9600" selected>9600 (default display)</option><option value="19200">19200</option>
+              <option value="38400">38400</option><option value="57600">57600</option><option value="115200">115200</option>
+            </select></div>
+          <div class="form-group"><label>Luminosità (%):</label>
+            <input type="number" id="nextion-brightness" class="form-input" value="80" min="0" max="100" step="5"></div>
+        </div>
+        <button class="btn btn-primary" onclick="saveNextionConfig()">💾 Salva display Nextion</button>
+        <div id="nextion-status" style="font-size: 0.82rem; color: var(--text-muted); margin-top: 8px;"></div>
+      </div>
     </div>
 
     <footer>
@@ -2261,6 +2300,7 @@
     var LOCAL_ONLY_ACTIONS = [
       'save_wifi_config', 'save_valve_pins', 'save_pin_config',
       'save_github_token', 'save_mqtt_config', 'save_ec_power_config',
+      'save_nextion_config',
       'reboot_esp32'
     ];
     // v1.5.1: save_mh_config da remoto SOLO dentro la finestra sicura
@@ -2275,7 +2315,8 @@
       // Manutenzione/registro errori: card visibile da remoto (v1.14.2);
       // solo riavvio ESP32 ed export configurazione sono nascosti.
       'Accesso Remoto (MQTT/Oracle)',
-      'Accensione sonda EC a comando'
+      'Accensione sonda EC a comando',
+      'Display Nextion NX4832F035'
       // Mars Hydro iControl: card visibile da remoto, ma form
       // bloccato finche' la finestra sicura non e' aperta (v1.5.1).
     ];
@@ -3199,7 +3240,9 @@
       'dn-night-sp', 'dn-night-pa',
       'cfg-relay-logic', 'cfg-wifi-ssid', 'cfg-wifi-pass',
       'cfg-pin-ph', 'cfg-pin-ec', 'cfg-pin-temp',
-      'calib-wl-min', 'calib-wl-max'
+      'calib-wl-min', 'calib-wl-max',
+      'nextion-enabled', 'nextion-rx-pin', 'nextion-tx-pin',
+      'nextion-baud', 'nextion-brightness'
     ];
     const configDirtyValues = {};  // id -> {value, savedAt|null}
     function configFieldValue(el) {
@@ -4313,6 +4356,24 @@
 
       // Accensione EC a comando: config e stato live. I campi si popolano
       // solo se l'utente non sta editando (dirty/focus), come per le soglie.
+      if (data.nextion_enabled !== undefined) {
+        const nxPill = document.getElementById('nextion-pill');
+        if (nxPill) {
+          nxPill.innerText = !data.nextion_enabled ? 'Disabilitato' :
+            (data.nextion_connected ? 'Connesso' : 'In attesa');
+          nxPill.className = 'indicator-pill' +
+            (data.nextion_connected ? ' success' : (data.nextion_enabled ? ' warning' : ''));
+        }
+        const nxLive = document.getElementById('nextion-live');
+        if (nxLive) nxLive.innerText = (data.nextion_status || '--') +
+          (data.nextion_enabled ? (' · pagina ' + (data.nextion_page ?? '--') +
+            ' · errori ' + (data.nextion_errors ?? 0)) : '');
+        applyTelemetryChecked('nextion-enabled', data.nextion_enabled);
+        applyTelemetryValue('nextion-rx-pin', String(data.nextion_rx_pin ?? 16));
+        applyTelemetryValue('nextion-tx-pin', String(data.nextion_tx_pin ?? 21));
+        applyTelemetryValue('nextion-baud', String(data.nextion_baud ?? 9600));
+        applyTelemetryValue('nextion-brightness', String(data.nextion_brightness ?? 80));
+      }
       if (data.ec_power_enabled !== undefined ||
           data.ec_power_state !== undefined || data.ec_held !== undefined) {
         ecPowerState = {
@@ -6031,6 +6092,29 @@
         st.style.color = 'var(--text-muted)';
         st.innerText = 'Configurazione inviata all\'ESP32: in attesa di conferma dalla telemetria…';
       }
+    }
+
+    function saveNextionConfig() {
+      const enabled = document.getElementById('nextion-enabled').checked;
+      const rxPin = parseInt(document.getElementById('nextion-rx-pin').value, 10);
+      const txPin = parseInt(document.getElementById('nextion-tx-pin').value, 10);
+      const baud = parseInt(document.getElementById('nextion-baud').value, 10);
+      const brightness = parseInt(document.getElementById('nextion-brightness').value, 10);
+      const st = document.getElementById('nextion-status');
+      const fail = (msg) => { if (st) { st.style.color = '#f87171'; st.innerText = '✗ ' + msg; } alert(msg); };
+      if (rxPin === txPin) { fail('RX e TX Nextion devono essere GPIO diversi.'); return; }
+      if (!isFinite(brightness) || brightness < 0 || brightness > 100) {
+        fail('Luminosità Nextion deve essere tra 0 e 100%.'); return;
+      }
+      if (enabled && !confirm('Abilitare il display Nextion su RX GPIO ' + rxPin +
+          ' / TX GPIO ' + txPin + ' a ' + baud + ' baud?\n\n' +
+          'Conferma solo con display alimentato a 5 V, GND comune, TX display sul RX ESP32 ' +
+          'e RX display sul TX ESP32. Il firmware rifiuta GPIO già usati da valvole/pompe/sensori/EC/riscaldatore.')) return;
+      markConfigSaved(['nextion-enabled','nextion-rx-pin','nextion-tx-pin','nextion-baud','nextion-brightness']);
+      sendCommand({ action: "save_nextion_config", enabled: enabled, rxPin: rxPin,
+                    txPin: txPin, baud: baud, brightness: brightness });
+      if (st) { st.style.color = 'var(--text-muted)';
+        st.innerText = 'Configurazione Nextion inviata: in attesa conferma telemetria…'; }
     }
 
     function saveMqttConfig() {
