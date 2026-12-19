@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login MQTT + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: f18cc57b00f3516b044b21a6d6a9e91ebb5bdb209bb87ccde402319d7c395505
+     sha256 sorgente locale: 3648978fcb8a9f2faf17f453d2393db1a909f6bd9e5e91bfe64e1be47112df3d
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -2146,6 +2146,7 @@
       <div class="card" style="margin-top: 20px;">
         <div class="card-header"><span class="card-title">🌍 Accesso Remoto (MQTT/Oracle)</span></div>
         <div class="stat-row"><span>Stato connessione:</span><b id="mqtt-status">--</b></div>
+        <div id="mqtt-config-status" style="font-size: 0.85rem; color: var(--text-muted); margin-top: 6px;"></div>
         <p style="color: var(--text-muted); font-size: 0.85rem; margin: 10px 0;">
           Con l'accesso remoto attivo l'ESP32 si collega al broker broker MQTT Oracle (MQTT cifrato)
           e puoi vedere e comandare l'impianto da ovunque con la dashboard remota.
@@ -2153,7 +2154,7 @@
           mai mostrati. Lascia la password vuota per mantenere quella già salvata.
         </p>
         <div class="form-group"><label>Host MQTT:</label>
-          <input type="text" id="mqtt-host" class="form-input" placeholder="xxxx.emqxsl.com" autocomplete="off"></div>
+          <input type="text" id="mqtt-host" class="form-input" placeholder="158-180-232-203.sslip.io" autocomplete="off"></div>
         <div class="form-group"><label>Utente MQTT (per l'ESP32):</label>
           <input type="text" id="mqtt-user" class="form-input" placeholder="utente" autocomplete="off"></div>
         <div class="form-group"><label>Password MQTT:</label>
@@ -3174,6 +3175,8 @@
       ph_calibration: 'sospesa per calibrazione pH'
     };
     let pendingThresholds = null;
+    let mqttConfigGenSeen = 0;      // generazione config MQTT da telemetria
+    let pendingMqttSave = null;     // {host,user,enabled,at} in attesa conferma
 
     // Modifiche config non ancora salvate (v1.5.3): su iOS il tap su una
     // checkbox/select non mantiene document.activeElement, quindi la
@@ -3927,9 +3930,33 @@
         document.getElementById('mqtt-status').innerText =
           (data.mqtt_connected ? '🟢 ' : '⚪ ') + data.mqtt_status;
       }
+      if (data.mqtt_config_gen !== undefined) mqttConfigGenSeen = Number(data.mqtt_config_gen) || 0;
       applyTelemetryValue('mqtt-host', data.mqtt_host);
       applyTelemetryValue('mqtt-user', data.mqtt_user);
       applyTelemetryChecked('mqtt-enabled', data.mqtt_enabled);
+      // Conferma salvataggio MQTT solo da telemetria (v1.14.7): se
+      // host/utente/enabled non tornano uguali, errore visibile,
+      // mai "salvato" a vuoto (write NVS fallito/pagina stale).
+      if (pendingMqttSave) {
+        const okSave = data.mqtt_host === pendingMqttSave.host &&
+          data.mqtt_user === pendingMqttSave.user &&
+          !!data.mqtt_enabled === pendingMqttSave.enabled &&
+          data.mqtt_config_persist_ok !== false;
+        const cs = document.getElementById('mqtt-config-status');
+        if (okSave) {
+          if (cs) cs.innerText = '✅ ' + (data.mqtt_config_status || 'Config MQTT salvata e verificata');
+          pendingMqttSave = null;
+        } else if (Date.now() - pendingMqttSave.at > 10000 ||
+                   (data.mqtt_config_status && /RIFIUTAT|ERRORE|fallito/i.test(data.mqtt_config_status))) {
+          if (cs) cs.innerText = '⚠️ ' + (data.mqtt_config_status || 'Salvataggio MQTT non confermato: valori reali mostrati nei campi');
+          pendingMqttSave = null;
+          clearConfigDirty(['mqtt-host', 'mqtt-user', 'mqtt-enabled']);
+        }
+      } else if (data.mqtt_config_status) {
+        const cs = document.getElementById('mqtt-config-status');
+        if (cs && !cs.innerText) cs.innerText = data.mqtt_config_status +
+          (data.mqtt_config_gen !== undefined ? ' (gen ' + data.mqtt_config_gen + ', ' + (data.mqtt_config_source || '') + ')' : '');
+      }
       if (data.mqtt_pass_set !== undefined) {
         document.getElementById('mqtt-pass').placeholder =
           data.mqtt_pass_set ? '•••••••• (salvata: lascia vuoto per mantenerla)' : 'password MQTT';
@@ -6016,9 +6043,10 @@
         return;
       }
       markConfigSaved(['mqtt-host', 'mqtt-user', 'mqtt-enabled']);
-      sendCommand({ action: "save_mqtt_config", host: host, user: user, pass: passEl.value, enabled: enabled });
+      pendingMqttSave = { host: host, user: user, enabled: enabled, at: Date.now() };
+      sendCommand({ action: "save_mqtt_config", host: host, user: user, pass: passEl.value, enabled: enabled, base_gen: mqttConfigGenSeen });
       passEl.value = '';  // non lasciare la password nel campo
-      document.getElementById('mqtt-status').innerText = 'Configurazione inviata all\'ESP32...';
+      document.getElementById('mqtt-status').innerText = 'Configurazione inviata all\'ESP32: attendo conferma telemetria...';
     }
 
     function clearMqttConfig() {
