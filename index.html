@@ -2,9 +2,9 @@
 <!-- ============================================================
      FILE GENERATO da tools/build_remote.py - NON MODIFICARE A MANO.
      Dashboard remota = dashboard locale (web_dashboard.h) +
-     login EMQX + shim di trasporto MQTT. Per aggiornarla:
+     login MQTT + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: 81e28ab03654c4d1828f5c947f19601e759e692f22f27fac3e5d9cff6850cd56
+     sha256 sorgente locale: 73e8fc6683d847965aede5f8cfb33e0b0e3ab27d8048718a151bcc8616259520
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -16,7 +16,7 @@
   <!-- Chart.js da CDN (versione pinnata). Se non raggiungibile (offline / Access Point ESP32)
        la dashboard funziona comunque: vedi guard in initChart(). -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <!-- MQTT.js da CDN (versione pinnata): trasporto remoto EMQX. -->
+  <!-- MQTT.js da CDN (versione pinnata): trasporto remoto MQTT. -->
   <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
   <style>
     :root {
@@ -799,18 +799,18 @@
 </head>
 <body>
 
-  <!-- === Dashboard remota: login EMQX (generato da tools/build_remote.py) === -->
+  <!-- === Dashboard remota: login MQTT (generato da tools/build_remote.py) === -->
   <div id="remote-login-overlay">
     <div class="remote-login-card">
-      <h2>🔐 Accesso remoto EMQX</h2>
+      <h2>🔐 Accesso remoto MQTT</h2>
       <p>Dashboard identica a quella locale, collegata all'impianto tramite
-         EMQX Cloud. Usa l'utente EMQX <b>della dashboard</b> (non quello
+         broker MQTT Oracle. Usa l'utente MQTT <b>della dashboard</b> (non quello
          dell'ESP32). Le credenziali restano salvate solo in questo browser.</p>
-      <label for="remote-login-host">Host EMQX</label>
-      <input type="text" id="remote-login-host" class="form-input" value="ba1bcf61.aka.eu-central-1.emqxsl.com" autocomplete="off">
-      <label for="remote-login-user">Utente EMQX (dashboard)</label>
+      <label for="remote-login-host">Host MQTT</label>
+      <input type="text" id="remote-login-host" class="form-input" value="158-180-232-203.sslip.io" autocomplete="off">
+      <label for="remote-login-user">Utente MQTT (dashboard)</label>
       <input type="text" id="remote-login-user" class="form-input" placeholder="es. dashboard-aereoponica" autocomplete="username">
-      <label for="remote-login-pass">Password EMQX</label>
+      <label for="remote-login-pass">Password MQTT</label>
       <input type="password" id="remote-login-pass" class="form-input" placeholder="Password" autocomplete="current-password">
       <button class="btn btn-primary" id="remote-login-btn" style="width: 100%; margin-top: 18px;">Connetti all'impianto</button>
       <button class="btn btn-outline" id="remote-forget-btn" style="width: 100%; margin-top: 10px;">Dimentica credenziali salvate</button>
@@ -1837,10 +1837,12 @@
         <div class="stat-row"><span>Fase loop / iControl:</span><b id="robust-phases">--</b></div>
         <div class="stat-row"><span>Ultimo blocco:</span><b id="robust-last-block">--</b></div>
         <div class="stat-row"><span>Heap libero / blocco max:</span><b id="robust-heap">--</b></div>
+        <div class="stat-row"><span>Liveness rete / loop:</span><b id="sys-liveness">--</b></div>
+        <div class="stat-row"><span>Snapshot precedente:</span><b id="sys-diag-prev">--</b></div>
         <h4 style="margin:16px 0 8px;">🧾 Registro errori di sistema</h4>
         <div class="stat-row"><span>Wi-Fi:</span><b id="sys-wifi">--</b></div>
         <div class="stat-row"><span>Dettaglio Wi-Fi:</span><b id="sys-wifi-detail">--</b></div>
-        <div class="stat-row"><span>EMQX remoto:</span><b id="sys-mqtt">--</b></div>
+        <div class="stat-row"><span>MQTT remoto (Oracle):</span><b id="sys-mqtt">--</b></div>
         <div class="stat-row"><span>iControl:</span><b id="sys-mh">--</b></div>
         <div class="stat-row"><span>OTA:</span><b id="sys-ota">--</b></div>
         <div class="stat-row"><span>LittleFS/storico:</span><b id="sys-fs">--</b></div>
@@ -2140,21 +2142,21 @@
         <div id="upd-status" style="font-size: 0.85rem; color: var(--text-muted); margin-top: 10px;">Mai controllato</div>
       </div>
 
-      <!-- 8. ACCESSO REMOTO EMQX -->
+      <!-- 8. ACCESSO REMOTO MQTT -->
       <div class="card" style="margin-top: 20px;">
-        <div class="card-header"><span class="card-title">🌍 Accesso Remoto (EMQX Cloud)</span></div>
+        <div class="card-header"><span class="card-title">🌍 Accesso Remoto (MQTT/Oracle)</span></div>
         <div class="stat-row"><span>Stato connessione:</span><b id="mqtt-status">--</b></div>
         <p style="color: var(--text-muted); font-size: 0.85rem; margin: 10px 0;">
-          Con l'accesso remoto attivo l'ESP32 si collega al broker EMQX Cloud (MQTT cifrato)
+          Con l'accesso remoto attivo l'ESP32 si collega al broker broker MQTT Oracle (MQTT cifrato)
           e puoi vedere e comandare l'impianto da ovunque con la dashboard remota.
-          Utente e password EMQX vengono salvati solo nella memoria dell'ESP32 e non vengono
+          Utente e password MQTT vengono salvati solo nella memoria dell'ESP32 e non vengono
           mai mostrati. Lascia la password vuota per mantenere quella già salvata.
         </p>
-        <div class="form-group"><label>Host EMQX:</label>
+        <div class="form-group"><label>Host MQTT:</label>
           <input type="text" id="mqtt-host" class="form-input" placeholder="xxxx.emqxsl.com" autocomplete="off"></div>
-        <div class="form-group"><label>Utente EMQX (per l'ESP32):</label>
+        <div class="form-group"><label>Utente MQTT (per l'ESP32):</label>
           <input type="text" id="mqtt-user" class="form-input" placeholder="utente" autocomplete="off"></div>
-        <div class="form-group"><label>Password EMQX:</label>
+        <div class="form-group"><label>Password MQTT:</label>
           <input type="password" id="mqtt-pass" class="form-input" placeholder="••••••••" autocomplete="off"></div>
         <div class="form-group"><label style="display: flex; align-items: center; gap: 8px;">
           <input type="checkbox" id="mqtt-enabled"> Abilita accesso remoto</label></div>
@@ -2238,7 +2240,7 @@
   <script>
   /*REMOTE_SHIM_START*/
   // ============================================================
-  // Trasporto remoto MQTT (EMQX Cloud) con interfaccia WebSocket.
+  // Trasporto remoto MQTT (broker MQTT Oracle) con interfaccia WebSocket.
   // Generato da tools/build_remote.py: NON modificare a mano in
   // remote/index.html, modifica lo shim in tools/build_remote.py.
   // La dashboard sopra resta quella locale, identica: cambia solo
@@ -2271,7 +2273,7 @@
       'Assegnazione Uscite Valvole',
       // Manutenzione/registro errori: card visibile da remoto (v1.14.2);
       // solo riavvio ESP32 ed export configurazione sono nascosti.
-      'Accesso Remoto (EMQX Cloud)',
+      'Accesso Remoto (MQTT/Oracle)',
       'Accensione sonda EC a comando'
       // Mars Hydro iControl: card visibile da remoto, ma form
       // bloccato finche' la finestra sicura non e' aperta (v1.5.1).
@@ -2433,7 +2435,7 @@
                'non togliere l\'alimentazione e non inviare altri comandi.';
       } else if (pending && pending.action === 'check_update') {
         text = '🔎 Controllo aggiornamenti in corso: l\'ESP32 sospende ' +
-               'temporaneamente EMQX per interrogare GitHub, quindi la ' +
+               'temporaneamente MQTT per interrogare GitHub, quindi la ' +
                'pagina puo\' risultare offline per qualche secondo. Attendi.';
       } else if (transport.updateNotice &&
                  Date.now() < transport.updateNoticeUntil) {
@@ -2450,7 +2452,7 @@
       } else if (transport.client && transport.connectedAt &&
                  !transport.lastStateAt &&
                  Date.now() - transport.connectedAt > 15000) {
-        text = '⚠️ Connesso a EMQX ma nessun dato dall\'ESP32: verifica ' +
+        text = '⚠️ Connesso al broker MQTT ma nessun dato dall\'ESP32: verifica ' +
                'che l\'impianto sia acceso e con accesso remoto abilitato.';
       }
       banner.innerText = text;
@@ -2476,7 +2478,7 @@
     }
 
     function stopClient() {
-      failPendingHistory('Connessione EMQX chiusa: storico non caricato. ' +
+      failPendingHistory('Connessione MQTT chiusa: storico non caricato. ' +
                          'Riconnettiti e riprova.');
       if (transport.client) {
         try { transport.client.end(true); } catch (e) {}
@@ -2494,7 +2496,7 @@
       }
       stopClient();
       transport.authFailed = false;
-      setHeaderStatus('Connessione EMQX...', false);
+      setHeaderStatus('Connessione MQTT...', false);
       var client = mqtt.connect('wss://' + creds.host + ':8084/mqtt', {
         username: creds.user,
         password: creds.pass,
@@ -2518,7 +2520,7 @@
         updateBanner();
       });
       client.on('reconnect', function () {
-        setHeaderStatus('Riconnessione EMQX...', false);
+        setHeaderStatus('Riconnessione MQTT...', false);
         var s = transport.socket;
         if (s && s.readyState === RemoteMqttSocket.OPEN) {
           s.readyState = RemoteMqttSocket.CONNECTING;
@@ -2540,12 +2542,12 @@
           var s = transport.socket;
           if (s) s.readyState = RemoteMqttSocket.CONNECTING;
           setHeaderStatus('Credenziali errate', false);
-          showLogin('Credenziali EMQX errate o non autorizzate. Controlla ' +
+          showLogin('Credenziali MQTT errate o non autorizzate. Controlla ' +
                     'utente e password della dashboard remota (non quelli ' +
                     'dell\'ESP32) e le maiuscole/minuscole, poi riprova.');
           return;
         }
-        setHeaderStatus('Errore connessione EMQX', false);
+        setHeaderStatus('Errore connessione MQTT', false);
         var s2 = transport.socket;
         if (s2 && typeof s2.onerror === 'function') s2.onerror(err);
       });
@@ -2642,7 +2644,7 @@
           return;
         }
         if (!transport.client || !transport.client.connected) {
-          alert('Non sei connesso a EMQX: comando non inviato.');
+          alert('Non sei connesso al broker MQTT: comando non inviato.');
           return;
         }
         transport.updateSeq++;
@@ -2673,7 +2675,7 @@
         return;
       }
       if (!transport.client || !transport.client.connected) {
-        alert('Non sei connesso a EMQX: comando non inviato.');
+        alert('Non sei connesso al broker MQTT: comando non inviato.');
         return;
       }
       transport.client.publish(TOPIC_CMD, text, { qos: 1 });
@@ -2736,7 +2738,7 @@
     function fetchHistoryRemote(url) {
       if (!transport.client || !transport.client.connected) {
         return Promise.reject(new Error(
-          'Non sei connesso a EMQX: storico non disponibile da remoto. ' +
+          'Non sei connesso al broker MQTT: storico non disponibile da remoto. ' +
           'Connettiti e riprova.'));
       }
       var m = String(url).match(/[?&]hours=([0-9]+(?:\.[0-9]+)?)/);
@@ -2790,7 +2792,7 @@
           return new Promise(function () { /* mai risolta: stato via MQTT */ });
         }
         if (u.indexOf('/api/cmd') >= 0) {
-          alert('Non sei connesso a EMQX: comando non inviato.');
+          alert('Non sei connesso al broker MQTT: comando non inviato.');
           return Promise.reject(new Error('remoto: comando senza connessione MQTT'));
         }
         return nativeFetch(url, options);
@@ -2826,7 +2828,7 @@
           'dashboard in rete di casa: configurazione Wi-Fi, assegnazione ' +
           'pin sonde/valvole, accensione sonda EC a comando (GPIO e ' +
           'tempi), riavvio ESP32, esportazione configurazione, ' +
-          'token GitHub e credenziali EMQX ' +
+          'token GitHub e credenziali MQTT ' +
           'dell\'ESP32. Le credenziali MarsPro iControl si inseriscono ' +
           'da remoto solo nella finestra sicura di 15 minuti della sua ' +
           'card. Lo stato EC (spenta/accesa, valore tenuto, ' +
@@ -2902,7 +2904,7 @@
         '<p class="remote-local-only-note">🔐 <b>Finestra sicura ' +
         'temporanea:</b> per inserire le credenziali MarsPro da remoto ' +
         'apri la finestra di 15 minuti, poi salva. Le credenziali ' +
-        'viaggiano cifrate via EMQX fino all\'ESP32 e restano solo ' +
+        'viaggiano cifrate via MQTT fino all\'ESP32 e restano solo ' +
         'nella sua memoria: non vengono mai mostrate. La finestra si ' +
         'chiude da sola alla scadenza e subito dopo il salvataggio; ' +
         'massimo 4 aperture all\'ora.</p>' +
@@ -3041,7 +3043,7 @@
           var user = (el('remote-login-user').value || '').trim();
           var pass = el('remote-login-pass').value || '';
           if (!host || !user || !pass) {
-            showLogin('Servono host, utente e password EMQX.');
+            showLogin('Servono host, utente e password MQTT.');
             return;
           }
           transport.credentials = { host: host, user: user, pass: pass };
@@ -3886,6 +3888,8 @@
         setSys('sys-wifi',data.sys_wifi_status);
         setSys('sys-wifi-detail', data.wifi_mode ? (data.wifi_mode+' · '+data.wifi_status+' · RSSI '+data.rssi+' dBm · ch '+data.wifi_channel+' · IP '+data.ip+' · GW '+data.wifi_gateway+' · DNS '+data.wifi_dns+' · ciclo '+data.wifi_reconnect_cycle+' · '+data.wifi_reconnect_stage+' · retry '+data.wifi_next_retry_sec+' s · scan: '+data.wifi_scan_status+' · errore: '+data.wifi_last_error) : '--');
         setSys('sys-mqtt',data.sys_mqtt_status);
+        setSys('sys-liveness', data.net_suspect_sec!==undefined ? ('sospetto '+data.net_suspect_sec+' s · DNS fail '+data.dns_fail_streak+' · AP-info '+(data.wifi_ap_info_ok?'ok':'FAIL')+' · MQTT pub fail '+data.mqtt_publish_failures+' · loop '+data.loop_last_ms+'/'+data.loop_max_ms+' ms · TWDT '+data.twdt_config_err+'/'+data.twdt_loop_add_err+'/'+data.twdt_supervisor_add_err+' · stack '+data.stack_loop_free+'/'+data.stack_supervisor_free+'/'+data.stack_mh_free) : '--');
+        setSys('sys-diag-prev', data.diag_prev_valid ? ('uptime '+data.diag_prev_uptime_sec+' s · heap '+Math.round(data.diag_prev_heap/1024)+' KB · fase '+data.diag_prev_phase+' · Wi-Fi '+data.diag_prev_wifi+' · MQTT '+data.diag_prev_mqtt) : 'nessuno');
         setSys('sys-mh',data.sys_mh_status); setSys('sys-ota',data.sys_ota_status);
         setSys('sys-fs',data.sys_fs_status); setSys('sys-sensors',data.sys_sensors_status);
         window._sysEvents=data.sys_events||[];
@@ -3918,7 +3922,7 @@
           updBtn.innerText = '⬆️ Aggiorna Ora a v' + data.upd_latest;
         }
       }
-      // Accesso remoto EMQX: stato e config (mai la password in telemetria)
+      // Accesso remoto MQTT: stato e config (mai la password in telemetria)
       if (data.mqtt_status !== undefined) {
         document.getElementById('mqtt-status').innerText =
           (data.mqtt_connected ? '🟢 ' : '⚪ ') + data.mqtt_status;
@@ -3928,7 +3932,7 @@
       applyTelemetryChecked('mqtt-enabled', data.mqtt_enabled);
       if (data.mqtt_pass_set !== undefined) {
         document.getElementById('mqtt-pass').placeholder =
-          data.mqtt_pass_set ? '•••••••• (salvata: lascia vuoto per mantenerla)' : 'password EMQX';
+          data.mqtt_pass_set ? '•••••••• (salvata: lascia vuoto per mantenerla)' : 'password MQTT';
       }
       // Mars Hydro iControl sola lettura (v1.5.0): card clima + stato
       // config (mai la password in telemetria).
@@ -6008,7 +6012,7 @@
       const passEl = document.getElementById('mqtt-pass');
       const enabled = document.getElementById('mqtt-enabled').checked;
       if (enabled && (!host || !user)) {
-        alert("Per abilitare l'accesso remoto servono host e utente EMQX.");
+        alert("Per abilitare l'accesso remoto servono host e utente MQTT.");
         return;
       }
       markConfigSaved(['mqtt-host', 'mqtt-user', 'mqtt-enabled']);
@@ -6018,7 +6022,7 @@
     }
 
     function clearMqttConfig() {
-      if (confirm("Rimuovere utente e password EMQX dall'ESP32 e disabilitare l'accesso remoto?")) {
+      if (confirm("Rimuovere utente e password MQTT dall'ESP32 e disabilitare l'accesso remoto?")) {
         sendCommand({ action: "save_mqtt_config", clear: true });
         document.getElementById('mqtt-pass').value = '';
         document.getElementById('mqtt-user').value = '';
