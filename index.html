@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login MQTT + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: 7a1aabc38e0f3f1ad5597a1c9421fffdbf7750a895370a8a7543f0ea89f5bcab
+     sha256 sorgente locale: eff355493283dbde92aa449956c37d85aaadb701cdeaf617ffdd6f134947fec4
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -3944,7 +3944,7 @@
         setSys('sys-wifi',data.sys_wifi_status);
         setSys('sys-wifi-detail', data.wifi_mode ? (data.wifi_mode+' · '+data.wifi_status+' · RSSI '+data.rssi+' dBm · ch '+data.wifi_channel+' · IP '+data.ip+' · GW '+data.wifi_gateway+' · DNS '+data.wifi_dns+' · ciclo '+data.wifi_reconnect_cycle+' · '+data.wifi_reconnect_stage+' · retry '+data.wifi_next_retry_sec+' s · scan: '+data.wifi_scan_status+' · errore: '+data.wifi_last_error) : '--');
         setSys('sys-mqtt',data.sys_mqtt_status);
-        setSys('sys-liveness', data.net_suspect_sec!==undefined ? ('sospetto '+data.net_suspect_sec+' s · DNS fail '+data.dns_fail_streak+' resolver '+(data.dns_resolver||'--')+' err '+(data.dns_last_error||'--')+' · MQTT '+(data.mqtt_resolve_mode||'hostname')+' '+(data.mqtt_broker_ip||'--')+' err '+(data.mqtt_last_error_type||0)+'/'+(data.mqtt_last_esp_err||0)+'/'+(data.mqtt_last_errno||0)+' · AP-info '+(data.wifi_ap_info_ok?'ok':'FAIL')+' · MQTT pub fail '+data.mqtt_publish_failures+' · loop '+data.loop_last_ms+'/'+data.loop_max_ms+' ms · TWDT '+data.twdt_config_err+'/'+data.twdt_loop_add_err+'/'+data.twdt_supervisor_add_err+' · stack '+data.stack_loop_free+'/'+data.stack_supervisor_free+'/'+data.stack_mh_free) : '--');
+        setSys('sys-liveness', data.net_suspect_sec!==undefined ? ('sospetto '+data.net_suspect_sec+' s · DNS fail '+data.dns_fail_streak+' resolver '+(data.dns_resolver||'--')+' err '+(data.dns_last_error||'--')+' · MQTT '+(data.mqtt_resolve_mode||'hostname')+' '+(data.mqtt_broker_ip||'--')+' err '+(data.mqtt_last_error_type||0)+'/'+(data.mqtt_last_esp_err||0)+'/'+(data.mqtt_last_tls_err||0)+'/'+(data.mqtt_last_errno||0)+' heapErr '+Math.round((data.mqtt_err_heap_free||0)/1024)+'K/'+Math.round((data.mqtt_err_heap_max||0)/1024)+'K · AP-info '+(data.wifi_ap_info_ok?'ok':'FAIL')+' · MQTT pub fail '+data.mqtt_publish_failures+' · loop '+data.loop_last_ms+'/'+data.loop_max_ms+' ms · TWDT '+data.twdt_config_err+'/'+data.twdt_loop_add_err+'/'+data.twdt_supervisor_add_err+' · stack '+data.stack_loop_free+'/'+data.stack_supervisor_free+'/'+data.stack_mh_free) : '--');
         setSys('sys-diag-prev', data.diag_prev_valid ? ('uptime '+data.diag_prev_uptime_sec+' s · heap '+Math.round(data.diag_prev_heap/1024)+' KB · fase '+data.diag_prev_phase+' · Wi-Fi '+data.diag_prev_wifi+' · MQTT '+data.diag_prev_mqtt) : 'nessuno');
         setSys('sys-mh',data.sys_mh_status); setSys('sys-ota',data.sys_ota_status);
         setSys('sys-fs',data.sys_fs_status); setSys('sys-sensors',data.sys_sensors_status);
