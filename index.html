@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (web_dashboard.h) +
      login MQTT + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: eff355493283dbde92aa449956c37d85aaadb701cdeaf617ffdd6f134947fec4
+     sha256 sorgente locale: c4c0e809d27caa72a8df851f1d0b3358aa8f4a6c728b682d76fa928a23cd370b
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -3903,6 +3903,17 @@
     }
 
     function handleIncomingData(data) {
+      // v1.15.4: overflow state = JSON minimo valido, avviso visibile
+      // e pulsante Aggiorna sbloccato (mai telemetria troncata).
+      if (data.state_overflow) {
+        const st = document.getElementById('upd-status');
+        if (st) st.innerText = '⚠️ State ESP troppo grande (' +
+          (data.state_len || '?') + ' B, overflow #' +
+          (data.state_overflow_count || 1) +
+          '): telemetria ridotta, controlla aggiornamenti firmware.';
+        const b = document.getElementById('btn-do-update');
+        if (b) { b.style.display = ''; b.disabled = false; }
+      }
       // Aggiornamento firmware da GitHub: versione, token (solo impostato si/no),
       // esito controllo e pulsante Aggiorna solo se c'e' una versione nuova.
       if (data.fw_version !== undefined) {
@@ -3948,13 +3959,13 @@
         setSys('sys-diag-prev', data.diag_prev_valid ? ('uptime '+data.diag_prev_uptime_sec+' s · heap '+Math.round(data.diag_prev_heap/1024)+' KB · fase '+data.diag_prev_phase+' · Wi-Fi '+data.diag_prev_wifi+' · MQTT '+data.diag_prev_mqtt) : 'nessuno');
         setSys('sys-mh',data.sys_mh_status); setSys('sys-ota',data.sys_ota_status);
         setSys('sys-fs',data.sys_fs_status); setSys('sys-sensors',data.sys_sensors_status);
-        window._sysEvents=data.sys_events||[];
+        window._sysEvents=data.sys_events||[]; window._sysEventsTotal=data.sys_events_total||window._sysEvents.length;
         const box=document.getElementById('sys-events');
-        if(box) box.innerHTML=window._sysEvents.length?window._sysEvents.map(e=>{
+        if(box) box.innerHTML=(window._sysEvents.length?('<div style="padding:4px 0;color:var(--text-muted);font-size:0.85rem;">Ultimi '+window._sysEvents.length+' eventi (totale '+window._sysEventsTotal+')</div>'):'')+(window._sysEvents.length?window._sysEvents.map(e=>{
           const when=e.epoch?new Date(e.epoch*1000).toLocaleString('it-IT'):('uptime '+e.up_s+' s');
           const esc=x=>String(x||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
           return '<div style="padding:6px 0;border-bottom:1px solid var(--border);"><b>'+esc(e.severity)+'</b> · '+esc(e.source)+' · '+esc(when)+'<br>'+esc(e.message)+'</div>';
-        }).join(''):'Nessun evento';
+        }).join(''):'Nessun evento');
       }
       if (data.heap_free !== undefined) {
         document.getElementById('robust-heap').innerText =
@@ -5823,9 +5834,18 @@
       alert(`Calibrazione temperatura con target ${target.toFixed(1)} °C inviata all'ESP32!`);
     }
 
-    function sysEventsText(){return (window._sysEvents||[]).map(e=>((e.epoch?new Date(e.epoch*1000).toISOString():'uptime '+e.up_s+'s')+' ['+e.severity+'] '+e.source+': '+e.message)).join('\n');}
-    async function copySysEvents(){try{await navigator.clipboard.writeText(sysEventsText());alert('Registro copiato');}catch(e){alert(sysEventsText()||'Nessun evento');}}
-    function exportSysEvents(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([sysEventsText()],{type:'text/plain'}));a.download='registro-errori-aereoponica.txt';a.click();}
+    function sysEventsText(events){return (events||window._sysEvents||[]).map(e=>((e.epoch?new Date(e.epoch*1000).toISOString():'uptime '+e.up_s+'s')+' ['+e.severity+'] '+e.source+': '+e.message)).join('\n');}
+    async function fullSysEventsText(){
+      // Locale: registro completo 24 eventi da /api/events (v1.15.4).
+      // Remoto: endpoint assente, usa gli eventi nello state MQTT.
+      try{
+        const r=await fetch('/api/events');
+        if(r.ok){const d=await r.json(); if(d.sys_events) return sysEventsText(d.sys_events);}
+      }catch(e){}
+      return sysEventsText();
+    }
+    async function copySysEvents(){const t=await fullSysEventsText();try{await navigator.clipboard.writeText(t);alert('Registro copiato');}catch(e){alert(t||'Nessun evento');}}
+    async function exportSysEvents(){const t=await fullSysEventsText();const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/plain'}));a.download='registro-errori-aereoponica.txt';a.click();}
     function resetTempCalib() {
       if (confirm("Vuoi ripristinare l'offset di temperatura a 0.0 °C?")) {
         sendCommand({ action: "reset_temp_calib" });
