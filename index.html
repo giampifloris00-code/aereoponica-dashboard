@@ -1,10 +1,10 @@
 <!DOCTYPE html>
 <!-- ============================================================
      FILE GENERATO da tools/build_remote.py - NON MODIFICARE A MANO.
-     Dashboard remota = dashboard locale (web_dashboard.h) +
+     Dashboard remota = dashboard locale (data/index.html) +
      login MQTT + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: c4c0e809d27caa72a8df851f1d0b3358aa8f4a6c728b682d76fa928a23cd370b
+     sha256 sorgente locale: 2ec214d41e61471a2a14207c73dedfc990b14894ebbcc1d6364404cb2072f567
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -2289,8 +2289,13 @@
   // Credenziali: inserite dall'utente, solo in localStorage.
   // ============================================================
   (function () {
+    // La dashboard locale da questo sa di essere remota: niente
+    // fetch /api/config e /api/diag, le parti arrivano via MQTT.
+    window.__AEREOPONICA_REMOTE__ = true;
     var LS_KEY = 'aeroponica_remote_mqtt';
-    var TOPIC_STATE = 'aereoponica/state';
+    var TOPIC_STATE = 'aereoponica/state';   // parte live
+    var TOPIC_CONFIG = 'aereoponica/config'; // parte config
+    var TOPIC_DIAG = 'aereoponica/diag';     // parte diag
     var TOPIC_STATUS = 'aereoponica/status';
     var TOPIC_CMD = 'aereoponica/cmd';
     var TOPIC_HISTORY = 'aereoponica/history';
@@ -2329,7 +2334,9 @@
       loggedOut: false,      // true dopo Esci: niente auto-login
       authFailed: false,     // true dopo credenziali rifiutate
       espOnline: null,       // da aereoponica/status (null = ignoto)
-      lastStateAt: 0,        // ultimo state ricevuto (ms)
+      lastStateAt: 0,        // ultimo live ricevuto (ms)
+      parts: { live: null, config: null, diag: null }, // cache 3 parti
+      mergedState: {},       // ultima fusione delle 3 parti
       connectedAt: 0,        // ultima connessione MQTT riuscita (ms)
       historyPending: {},    // req -> richiesta storico in attesa di chunk
       historySeq: 0,         // contatore per req id univoci
@@ -2521,6 +2528,8 @@
     }
 
     function stopClient() {
+      transport.parts = { live: null, config: null, diag: null };
+      transport.mergedState = {};
       failPendingHistory('Connessione MQTT chiusa: storico non caricato. ' +
                          'Riconnettiti e riprova.');
       if (transport.client) {
@@ -2554,7 +2563,8 @@
         transport.connectedAt = Date.now();
         hideLogin();
         setHeaderStatus('Online (remoto)', true);
-        client.subscribe([TOPIC_STATE, TOPIC_STATUS, TOPIC_HISTORY], { qos: 1 });
+        client.subscribe([TOPIC_STATE, TOPIC_CONFIG, TOPIC_DIAG,
+                          TOPIC_STATUS, TOPIC_HISTORY], { qos: 1 });
         var s = transport.socket;
         if (s) {
           s.readyState = RemoteMqttSocket.OPEN;
@@ -2610,15 +2620,46 @@
           handleHistoryChunk(text);
           return;
         }
-        if (topic === TOPIC_STATE) {
-          transport.lastStateAt = Date.now();
-          var stateData = null;
-          try { stateData = JSON.parse(text); } catch (e) {}
-          noteStateForUpdate(stateData);
-          noteStateForMh(stateData);
+        var partName = topic === TOPIC_STATE ? 'live'
+          : topic === TOPIC_CONFIG ? 'config'
+          : topic === TOPIC_DIAG ? 'diag' : null;
+        if (partName) {
+          var partData = null;
+          try { partData = JSON.parse(text); } catch (e) {}
+          if (!partData || typeof partData !== 'object') {
+            // Live invalido: consegna il testo grezzo, la dashboard
+            // mostra l'errore telemetria (mai silenzioso). Config/
+            // diag invalidi: tieni l'ultima parte buona in cache.
+            if (partName === 'live') {
+              transport.lastStateAt = Date.now();
+              var s0 = transport.socket;
+              if (s0 && typeof s0.onmessage === 'function') {
+                s0.onmessage({ data: text });
+              }
+              updateBanner();
+            }
+            return;
+          }
+          if (partName === 'live') transport.lastStateAt = Date.now();
+          transport.parts[partName] = partData;
+          // Fusione: config e diag sotto, live sopra (valori correnti
+          // vincono); part/cfg_gen sono quelli della parte arrivata.
+          var merged = {};
+          ['config', 'diag', 'live'].forEach(function (name) {
+            if (transport.parts[name]) {
+              Object.assign(merged, transport.parts[name]);
+            }
+          });
+          merged.part = partName;
+          if (partData.cfg_gen !== undefined) {
+            merged.cfg_gen = partData.cfg_gen;
+          }
+          transport.mergedState = merged;
+          noteStateForUpdate(merged);
+          noteStateForMh(merged);
           var s = transport.socket;
           if (s && typeof s.onmessage === 'function') {
-            s.onmessage({ data: text });
+            s.onmessage({ data: JSON.stringify(merged) });
           }
           // handleIncomingData puo' riabilitare Aggiorna in base a
           // upd_available: durante un'operazione remota resta disabilitato.
@@ -2831,8 +2872,10 @@
         if (u.indexOf('/api/history') >= 0) {
           return fetchHistoryRemote(u);
         }
-        if (u.indexOf('/api/status') >= 0) {
-          return new Promise(function () { /* mai risolta: stato via MQTT */ });
+        if (u.indexOf('/api/status') >= 0 ||
+            u.indexOf('/api/config') >= 0 ||
+            u.indexOf('/api/diag') >= 0) {
+          return new Promise(function () { /* mai risolta: parti via MQTT */ });
         }
         if (u.indexOf('/api/cmd') >= 0) {
           alert('Non sei connesso al broker MQTT: comando non inviato.');
@@ -3162,6 +3205,79 @@
     let wsPort = (window.location.port && window.location.port !== '80' && window.location.port !== '') ? window.location.port : '81';
     let wsUrl = wsProtocol + wsHost + ':' + wsPort + '/';
     if (window.location.protocol === 'file:') wsUrl = 'ws://127.0.0.1:8080/';
+
+    // --- Telemetria in 3 parti (v1.16) ---
+    // live: valori/stati correnti (WS locale 2 s, MQTT state 10 s);
+    // config: impostazioni (GET /api/config locale, MQTT config solo
+    // a cambio); diag: diagnostica (GET /api/diag locale 60 s, MQTT
+    // diag 60 s). Ogni parte e' {"part":..., "cfg_gen":N, ...campi}.
+    // Qui le fondiamo in un unico oggetto: il render sotto resta
+    // quello di sempre e vede sempre lo stato completo noto. I campi
+    // config arrivano da /api/config (o dal topic config da remoto):
+    // il dirty-tracking (telemetryMayOverwrite) continua a proteggere
+    // gli input in editing a ogni render, live incluso.
+    let mergedState = {};
+    let knownConfigGen = null;   // cfg_gen dell'ultima parte config vista
+    let configFetchInFlight = false;
+    let configFetchAttemptedGen = null;
+    let configFetchAttemptedAt = 0;
+    const partOverflow = {};     // part -> state_overflow di quella parte
+    // Da remoto lo shim MQTT (build_remote.py) imposta questo flag e
+    // consegna gia' le 3 parti fuse via onmessage: /api/config e
+    // /api/diag li' non esistono, niente fetch.
+    function isRemoteDashboard() {
+      return !!(window.__AEREOPONICA_REMOTE__);
+    }
+    function mergeStatePart(data) {
+      if (!data || typeof data !== 'object') return mergedState;
+      Object.assign(mergedState, data);
+      if (data.part === 'config' && data.cfg_gen !== undefined) {
+        knownConfigGen = data.cfg_gen;
+      }
+      // state_overflow e' per-parte: nel fuso resta true finche' una
+      // parte in overflow non torna a false (un diag ok non deve
+      // nascondere un live in overflow e viceversa).
+      if (data.state_overflow !== undefined) {
+        partOverflow[data.part || 'live'] = !!data.state_overflow;
+        mergedState.state_overflow =
+          Object.keys(partOverflow).some(k => partOverflow[k]);
+      }
+      return mergedState;
+    }
+    function fetchStatePart(path) {
+      if (isRemoteDashboard()) return Promise.resolve();
+      return fetch(path)
+        .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status);
+                     return r.json(); })
+        .then(data => handleIncomingData(data))
+        .catch(() => { /* firmware vecchio/offline: resta il live WS */ });
+    }
+    function fetchConfigPart() {
+      if (isRemoteDashboard() || configFetchInFlight) return;
+      configFetchInFlight = true;
+      configFetchAttemptedAt = Date.now();
+      fetchStatePart('/api/config')
+        .then(() => { configFetchInFlight = false; });
+    }
+    // Live con cfg_gen diverso dall'ultima config nota: le
+    // impostazioni sono cambiate (o mai caricate): ricarica config.
+    // Anti-spam: un fetch alla volta, retry sullo stesso gen solo
+    // dopo 10 s (endpoint assente su firmware pre-v1.16).
+    function maybeFetchConfig(liveData) {
+      if (isRemoteDashboard() || !liveData ||
+          liveData.cfg_gen === undefined ||
+          liveData.cfg_gen === knownConfigGen) return;
+      if (liveData.cfg_gen === configFetchAttemptedGen &&
+          Date.now() - configFetchAttemptedAt < 10000) return;
+      configFetchAttemptedGen = liveData.cfg_gen;
+      fetchConfigPart();
+    }
+    function startStatePartsPolling() {
+      if (isRemoteDashboard()) return;
+      fetchConfigPart();
+      fetchStatePart('/api/diag');
+      setInterval(() => fetchStatePart('/api/diag'), 60000);
+    }
 
     const maxDataPoints = 40;      // punti live prima del caricamento storico
     const maxChartPoints = 650;    // tetto punti grafico (storico <=500 + coda live)
@@ -3902,7 +4018,12 @@
       }
     }
 
-    function handleIncomingData(data) {
+    function handleIncomingData(incoming) {
+      // v1.16: fonde la parte ricevuta (live/config/diag, o stato
+      // intero legacy senza part) e renderizza lo stato completo.
+      const incomingPart = incoming && incoming.part;
+      const data = mergeStatePart(incoming);
+      if (incomingPart === 'live') maybeFetchConfig(incoming);
       // v1.15.4: overflow state = JSON minimo valido, avviso visibile
       // e pulsante Aggiorna sbloccato (mai telemetria troncata).
       if (data.state_overflow) {
@@ -3982,10 +4103,10 @@
       if (data.upd_latest !== undefined) {
         document.getElementById('upd-latest').innerText = data.upd_latest ? ('v' + data.upd_latest) : '--';
       }
-      if (data.upd_status !== undefined) {
+      if (data.upd_status !== undefined && !data.state_overflow) {
         document.getElementById('upd-status').innerText = data.upd_status;
       }
-      if (data.upd_available !== undefined) {
+      if (data.upd_available !== undefined && !data.state_overflow) {
         const updBtn = document.getElementById('btn-do-update');
         updBtn.style.display = data.upd_available ? '' : 'none';
         updBtn.disabled = !data.upd_available;
@@ -4775,8 +4896,9 @@
       const timeStr = now.getHours().toString().padStart(2, '0') + ':' + 
                       now.getMinutes().toString().padStart(2, '0') + ':' + 
                       now.getSeconds().toString().padStart(2, '0');
-      if (data.temp !== undefined || data.ph !== undefined ||
-          data.ec !== undefined || data.waterLevel !== undefined) {
+      if ((!incomingPart || incomingPart === 'live') &&
+          (data.temp !== undefined || data.ph !== undefined ||
+           data.ec !== undefined || data.waterLevel !== undefined)) {
         // Sonda guasta (flag *_ok false) = null: buco nel grafico, non zero.
         addDataPoint(timeStr,
           (data.temp_ok === false) ? null : data.temp,
@@ -6415,6 +6537,7 @@
       // con Chart.js/offline non deve mai bloccare la dashboard.
       initConfigDirtyTracking();
       connectWebSocket();
+      startStatePartsPolling();
       try { initChart(); } catch (e) { console.warn('Grafici non inizializzati:', e); }
     });
   </script>
