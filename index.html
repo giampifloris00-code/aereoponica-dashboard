@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (data/index.html) +
      login MQTT + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: 3c8031f1fa061778c1fce7d121e56226d089df2c87dfe594dff7355389edccb5
+     sha256 sorgente locale: d29ece3369b78a7dfa371cf813297cd6055e4199ecea638a9a1e2af069b06e0c
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -1620,7 +1620,7 @@
           <div class="voltage-display-big" id="calib-live-v">2.500 V (2500 mV)</div>
           <div id="calib-ph-stability" style="font-weight:700;margin:6px 0;">Stabilità pH: attendo finestra 10 s…</div>
           <small style="color: var(--text-muted); font-size: 0.75rem;">
-            💡 Consiglio Hardware: in tampone pH 7.00, regola il <b>trimmer blu vicino al BNC</b> finché non leggi circa 2.50V.
+            💡 Trimmer: solo se serve regolarlo, in soluzione <b>pH 6.86</b> porta il <b>trimmer blu vicino al BNC</b> a circa <b>2.52 V</b>. Se la sonda è già calibrata, <b>non ritoccarlo</b>.
           </small>
         </div>
         <div style="text-align: right;">
@@ -1641,34 +1641,40 @@
       <!-- Taratura pH a 3 Punti -->
       <div class="card" style="margin-bottom: 25px;">
         <div class="card-header">
-          <span class="card-title">🧪 Taratura pH a 3 Punti (pH 4.00 - pH 7.00 - pH 10.01)</span>
+          <span class="card-title">🧪 Taratura pH a 3 Punti — bustine pH 6.86 · 4.00 · 9.18 @25 °C</span>
           <button class="btn btn-outline" style="font-size: 0.78rem;" onclick="resetCalibration()">Ripristina Default</button>
         </div>
-        <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 20px;">
-          Procedura: risciacqua la sonda in acqua distillata e asciuga tamponando delicatamente prima di immergere in ciascun tampone. <b>Acquisisci</b> salva solo se la tensione filtrata è stabile negli ultimi 10 s (spread max-min ≤ 5,0 mV); altrimenti viene rifiutata con messaggio. In alternativa digita manualmente il valore nel campo <b>Tensione manuale</b> e premi <b>Salva Tensione</b>. Il campo accetta sia volt (es. <b>2.500</b>) sia millivolt (es. <b>2500</b>).
+        <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 12px;">
+          <b>Preparazione bustine:</b> sciogli ogni bustina in <b>250 ml di acqua distillata</b> (una soluzione per bustina: 6.86, 4.00, 9.18). I valori sono nominali <b>@25 °C</b>: porta le soluzioni vicino a 25 °C prima di calibrare. Ordine consigliato: <b>6.86 → 4.00 → 9.18</b>. Risciacqua la sonda in acqua distillata e tampona delicatamente tra una soluzione e l'altra, senza strofinare il bulbo.
         </p>
+        <p style="color: var(--text-muted); font-size: 0.85rem; margin-bottom: 12px;">
+          <b>Acquisisci</b> salva solo se la tensione filtrata è stabile negli ultimi 10 s (spread max-min ≤ 5,0 mV); altrimenti viene rifiutata con messaggio. In alternativa digita manualmente il valore in <b>Tensione manuale</b> (volt es. <b>2.516</b> o millivolt es. <b>2516</b>) e premi <b>Salva Tensione</b>.
+        </p>
+        <div id="ph-calib-scheme-status" style="background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.45);border-radius:10px;padding:12px;margin-bottom:18px;font-size:0.88rem;">
+          ⏳ Stato calibrazione pH: attendo dati dall'ESP…
+        </div>
 
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px;">
-          <!-- pH 7.00 -->
+          <!-- pH 6.86 -->
           <div class="calib-card-3p" style="border-top: 3px solid #38bdf8;">
             <div>
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                <span class="calib-badge-pill neutral">PUNTO 1: NEUTRO</span>
-                <span style="font-weight: 700; font-size: 1.1rem; color: #38bdf8;">pH 7.00</span>
+                <span class="calib-badge-pill neutral">PUNTO 1: ANCHOR</span>
+                <span style="font-weight: 700; font-size: 1.1rem; color: #38bdf8;">pH 6.86</span>
               </div>
-              <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 12px;">Immergi la sonda nel flacone <b>pH 7.0</b> e attendi la stabilità.</p>
+              <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 12px;">Immergi la sonda nella soluzione <b>pH 6.86</b> (bustina in 250 ml) e attendi la stabilità.</p>
               <div style="background: rgba(15, 23, 42, 0.7); padding: 10px; border-radius: 8px; margin-bottom: 12px; font-size: 0.85rem;">
-                <div>Tensione Memorizzata: <b id="val-saved-v7" style="color: #38bdf8;">2.500 V</b></div>
+                <div>Nuovo punto 6.86: <b id="val-saved-v686" style="color: #38bdf8;">— da acquisire</b></div>
               </div>
               <div class="form-group" style="margin-bottom: 10px;">
                 <label style="font-size: 0.8rem;">Tensione manuale (V o mV):</label>
-                <input type="text" inputmode="decimal" id="calib-ph-v7" class="form-input" placeholder="es. 2.500 o 2500" oninput="markPHVoltageDirty('v7')">
-                <div id="calib-ph-status-v7" style="font-size: 0.78rem; color: var(--accent-green); margin-top: 4px; min-height: 1em;"></div>
+                <input type="text" inputmode="decimal" id="calib-ph-v686" class="form-input" placeholder="es. 2.516 o 2516" oninput="markPHVoltageDirty('v686')">
+                <div id="calib-ph-status-v686" style="font-size: 0.78rem; color: var(--accent-green); margin-top: 4px; min-height: 1em;"></div>
               </div>
             </div>
             <div style="display: flex; gap: 8px;">
-              <button class="btn btn-primary" style="flex: 1;" onclick="calibratePHPoint(7.00)">🎯 Acquisisci</button>
-              <button class="btn btn-outline" style="flex: 1;" onclick="savePHPointVoltage(7.00)">💾 Salva Tensione</button>
+              <button class="btn btn-primary" style="flex: 1;" onclick="calibratePHPoint(6.86)">🎯 Acquisisci</button>
+              <button class="btn btn-outline" style="flex: 1;" onclick="savePHPointVoltage(6.86)">💾 Salva Tensione</button>
             </div>
           </div>
 
@@ -1679,13 +1685,13 @@
                 <span class="calib-badge-pill acid">PUNTO 2: ACIDO</span>
                 <span style="font-weight: 700; font-size: 1.1rem; color: #fb7185;">pH 4.00</span>
               </div>
-              <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 12px;">Risciacqua, poi immergi nel tampone <b>pH 4.0</b> (ideale per aeroponica 5.5 - 6.5).</p>
+              <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 12px;">Risciacqua, poi immergi nella soluzione <b>pH 4.00</b> (bustina in 250 ml).</p>
               <div style="background: rgba(15, 23, 42, 0.7); padding: 10px; border-radius: 8px; margin-bottom: 12px; font-size: 0.85rem;">
-                <div>Tensione Memorizzata: <b id="val-saved-v4" style="color: #fb7185;">3.055 V</b></div>
+                <div>Nuovo punto 4.00: <b id="val-saved-v4" style="color: #fb7185;">— da acquisire</b></div>
               </div>
               <div class="form-group" style="margin-bottom: 10px;">
                 <label style="font-size: 0.8rem;">Tensione manuale (V o mV):</label>
-                <input type="text" inputmode="decimal" id="calib-ph-v4" class="form-input" placeholder="es. 3.055 o 3055" oninput="markPHVoltageDirty('v4')">
+                <input type="text" inputmode="decimal" id="calib-ph-v4" class="form-input" placeholder="es. 2.836 o 2836" oninput="markPHVoltageDirty('v4')">
                 <div id="calib-ph-status-v4" style="font-size: 0.78rem; color: var(--accent-green); margin-top: 4px; min-height: 1em;"></div>
               </div>
             </div>
@@ -1695,26 +1701,26 @@
             </div>
           </div>
 
-          <!-- pH 10.01 -->
+          <!-- pH 9.18 -->
           <div class="calib-card-3p" style="border-top: 3px solid #c084fc;">
             <div>
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
                 <span class="calib-badge-pill alkaline">PUNTO 3: BASICO</span>
-                <span style="font-weight: 700; font-size: 1.1rem; color: #c084fc;">pH 10.01</span>
+                <span style="font-weight: 700; font-size: 1.1rem; color: #c084fc;">pH 9.18</span>
               </div>
-              <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 12px;">Risciacqua, poi immergi nel tampone <b>pH 10.01</b> per completare la curva.</p>
+              <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 12px;">Risciacqua, poi immergi nella soluzione <b>pH 9.18</b> (bustina in 250 ml) per completare la terna.</p>
               <div style="background: rgba(15, 23, 42, 0.7); padding: 10px; border-radius: 8px; margin-bottom: 12px; font-size: 0.85rem;">
-                <div>Tensione Memorizzata: <b id="val-saved-v10" style="color: #c084fc;">1.945 V</b></div>
+                <div>Nuovo punto 9.18: <b id="val-saved-v918" style="color: #c084fc;">— da acquisire</b></div>
               </div>
               <div class="form-group" style="margin-bottom: 10px;">
                 <label style="font-size: 0.8rem;">Tensione manuale (V o mV):</label>
-                <input type="text" inputmode="decimal" id="calib-ph-v10" class="form-input" placeholder="es. 1.945 o 1945" oninput="markPHVoltageDirty('v10')">
-                <div id="calib-ph-status-v10" style="font-size: 0.78rem; color: var(--accent-green); margin-top: 4px; min-height: 1em;"></div>
+                <input type="text" inputmode="decimal" id="calib-ph-v918" class="form-input" placeholder="es. 2.256 o 2256" oninput="markPHVoltageDirty('v918')">
+                <div id="calib-ph-status-v918" style="font-size: 0.78rem; color: var(--accent-green); margin-top: 4px; min-height: 1em;"></div>
               </div>
             </div>
             <div style="display: flex; gap: 8px;">
-              <button class="btn btn-primary" style="flex: 1; background: linear-gradient(135deg, #a855f7, #9333ea);" onclick="calibratePHPoint(10.01)">🎯 Acquisisci</button>
-              <button class="btn btn-outline" style="flex: 1;" onclick="savePHPointVoltage(10.01)">💾 Salva Tensione</button>
+              <button class="btn btn-primary" style="flex: 1; background: linear-gradient(135deg, #a855f7, #9333ea);" onclick="calibratePHPoint(9.18)">🎯 Acquisisci</button>
+              <button class="btn btn-outline" style="flex: 1;" onclick="savePHPointVoltage(9.18)">💾 Salva Tensione</button>
             </div>
           </div>
         </div>
@@ -5056,20 +5062,56 @@
         }
       }
 
-      if (data.calib_v7 !== undefined) {
-        document.getElementById('val-saved-v7').innerText = numOr(data.calib_v7, 0).toFixed(3) + ' V';
-        const v7Input = document.getElementById('calib-ph-v7');
-        if (v7Input && !phVoltageDirty.v7 && document.activeElement !== v7Input) v7Input.value = numOr(data.calib_v7, 0).toFixed(3);
-      }
-      if (data.calib_v4 !== undefined) {
-        document.getElementById('val-saved-v4').innerText = numOr(data.calib_v4, 0).toFixed(3) + ' V';
-        const v4Input = document.getElementById('calib-ph-v4');
-        if (v4Input && !phVoltageDirty.v4 && document.activeElement !== v4Input) v4Input.value = numOr(data.calib_v4, 0).toFixed(3);
-      }
-      if (data.calib_v10 !== undefined) {
-        document.getElementById('val-saved-v10').innerText = numOr(data.calib_v10, 0).toFixed(3) + ' V';
-        const v10Input = document.getElementById('calib-ph-v10');
-        if (v10Input && !phVoltageDirty.v10 && document.activeElement !== v10Input) v10Input.value = numOr(data.calib_v10, 0).toFixed(3);
+      // Calibrazione pH bustine 6.86/4.00/9.18 (v1.17.2): le card
+      // mostrano i punti NUOVI acquisiti (pending) o, a terna completa,
+      // quelli attivi. La vecchia calibrazione 7.00/10.01 resta attiva
+      // e dichiarata finche' la terna nuova e' incompleta: i suoi valori
+      // non vengono mai mostrati come 6.86/9.18.
+      if (data.ph_cal_scheme !== undefined) {
+        const schemeNew = Math.round(numOr(data.ph_cal_scheme, 1)) === 2;
+        const pendMask = Math.round(numOr(data.ph_pend_mask, 0));
+        const pend = [
+          { key: 'v686', bit: 1, label: '6.86', pendV: data.ph_pend_anchor_v, activeV: data.calib_anchor_v },
+          { key: 'v4',   bit: 2, label: '4.00', pendV: data.ph_pend_v4,       activeV: data.calib_v4 },
+          { key: 'v918', bit: 4, label: '9.18', pendV: data.ph_pend_alk_v,    activeV: data.calib_alk_v }
+        ];
+        let acquired = 0;
+        pend.forEach(function (pt) {
+          const hasPend = (pendMask & pt.bit) !== 0;
+          if (hasPend) acquired++;
+          const savedEl = document.getElementById('val-saved-' + pt.key);
+          const input = document.getElementById('calib-ph-' + pt.key);
+          if (hasPend) {
+            if (savedEl) savedEl.innerText = '✅ acquisito ' + numOr(pt.pendV, 0).toFixed(3) + ' V';
+            if (input && !phVoltageDirty[pt.key] && document.activeElement !== input)
+              input.value = numOr(pt.pendV, 0).toFixed(3);
+          } else if (schemeNew && pendMask === 0) {
+            if (savedEl) savedEl.innerText = '✅ attivo ' + numOr(pt.activeV, 0).toFixed(3) + ' V';
+            if (input && !phVoltageDirty[pt.key] && document.activeElement !== input)
+              input.value = numOr(pt.activeV, 0).toFixed(3);
+          } else {
+            if (savedEl) savedEl.innerText = '— da acquisire';
+          }
+        });
+        const schemeEl = document.getElementById('ph-calib-scheme-status');
+        if (schemeEl) {
+          if (schemeNew && pendMask === 0) {
+            schemeEl.innerHTML = '✅ <b>Calibrazione attiva: bustine 4.00 / 6.86 / 9.18</b> ' +
+              '(anchor ' + numOr(data.calib_anchor_v, 0).toFixed(3) + ' V, pH 4 ' +
+              numOr(data.calib_v4, 0).toFixed(3) + ' V, pH 9.18 ' +
+              numOr(data.calib_alk_v, 0).toFixed(3) + ' V).';
+          } else if (schemeNew) {
+            schemeEl.innerHTML = '🧪 <b>Nuova calibrazione in corso (' + acquired + '/3 punti)</b>: ' +
+              'il pH resta sulla calibrazione bustine precedente finché la terna 6.86/4.00/9.18 non è completa.';
+          } else {
+            schemeEl.innerHTML = '⚠️ <b>pH ancora sulla VECCHIA calibrazione 4.00 / 7.00 / 10.01</b> ' +
+              '(anchor ' + numOr(data.calib_anchor_v, 0).toFixed(3) + ' V, pH 4 ' +
+              numOr(data.calib_v4, 0).toFixed(3) + ' V, pH 10.01 ' +
+              numOr(data.calib_alk_v, 0).toFixed(3) + ' V). ' +
+              'Nuovi punti bustine acquisiti: <b>' + acquired + '/3</b> — la nuova calibrazione ' +
+              '6.86/4.00/9.18 si attiva da sola solo a terna completa.';
+          }
+        }
       }
       if (data.ph_efficiency !== undefined) document.getElementById('calib-efficiency').innerText = numOr(data.ph_efficiency, 0).toFixed(1) + '%';
 
@@ -6199,7 +6241,7 @@
       }
     }
 
-    const phVoltageDirty = { v7: false, v4: false, v10: false };
+    const phVoltageDirty = { v686: false, v4: false, v918: false };
 
     function markPHVoltageDirty(key) {
       phVoltageDirty[key] = true;
@@ -6217,9 +6259,9 @@
     }
 
     function phPointKey(pointVal) {
-      if (Math.abs(pointVal - 4.00) < 0.3) return 'v4';
-      if (Math.abs(pointVal - 10.01) < 0.3) return 'v10';
-      return 'v7';
+      if (Math.abs(pointVal - 4.00) < 0.1) return 'v4';
+      if (Math.abs(pointVal - 9.18) < 0.1) return 'v918';
+      return 'v686';
     }
 
     function togglePhCalibrationMode() {
@@ -6270,10 +6312,10 @@
 
       phVoltageDirty[key] = false;
       if (input) input.value = v.toFixed(3);
-      if (savedEl) savedEl.innerText = v.toFixed(3) + ' V';
+      if (savedEl) savedEl.innerText = '⏳ inviato ' + v.toFixed(3) + ' V…';
       if (status) {
         status.style.color = 'var(--accent-green)';
-        status.innerText = `✓ Inviato: ${v.toFixed(3)} V (${Math.round(v * 1000)} mV)`;
+        status.innerText = `✓ Inviato punto ${pointVal.toFixed(2)}: ${v.toFixed(3)} V — attendo conferma ESP (pending/switch).`;
       }
       sendCommand({ action: "calibrate_ph_point", point: pointVal, voltage: v });
     }
@@ -6438,7 +6480,7 @@
     }
 
     function resetCalibration() {
-      if (confirm("Vuoi ripristinare i valori di fabbrica delle sonde?")) {
+      if (confirm("Ripristinare i default? pH torna ai default bustine 4.00/6.86/9.18 (da ricalibrare), EC/temperatura/livello/soglie ai valori di fabbrica.")) {
         sendCommand({ action: "reset_calibration" });
         alert("Parametri di calibrazione ripristinati!");
       }
