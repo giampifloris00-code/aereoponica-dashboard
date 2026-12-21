@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (data/index.html) +
      login MQTT + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: d29ece3369b78a7dfa371cf813297cd6055e4199ecea638a9a1e2af069b06e0c
+     sha256 sorgente locale: d925442d8d45594cd3b380b1b71c2cc3a194e9d9efb4039bb398fb06ae3e2ee2
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -1324,7 +1324,7 @@
         </div>
         <div id="heater-cfg-status" style="display:none; margin-top:10px; padding:10px 12px; border-radius:8px; font-weight:600;"></div>
         <div id="heater-meta" style="color:var(--text-muted); font-size:.83rem; margin-top:10px;">
-          Prossimo controllo alla prossima lettura iControl (circa ogni 5 min).
+          Prossimo controllo alla prossima lettura clima iControl.
           Override e STOP valgono anche da remoto; le protezioni restano attive.
         </div>
       </div>
@@ -1455,7 +1455,7 @@
         <p style="color: var(--text-muted); font-size: 0.85rem; margin: 10px 0;">
           Clima, attuatori e impostazioni dell'iControl in questa pagina,
           via cloud <b>MarsPro</b> (integrazione non ufficiale, certificato
-          verificato). Il dato cloud si aggiorna circa ogni 5 minuti. Email e
+          verificato). Il dato cloud può aggiornarsi circa ogni 5 minuti; il ponte Oracle, se attivo, può pubblicare più spesso. Email e
           password MarsPro vengono salvate solo nella memoria dell'ESP32, non
           vengono mai mostrate. Si impostano da questa dashboard locale,
           oppure da quella remota solo dentro una <b>finestra sicura di
@@ -4596,13 +4596,17 @@
         let meta = data.mh_status || '';
         if (data.mh_device) meta += ' · ' + data.mh_device +
           (data.mh_serial_tail ? ' (…' + data.mh_serial_tail + ')' : '');
-        if (data.mh_climate_source === 'live') meta += ' · clima live dal controller';
+        if (data.mh_climate_source === 'oracle') meta += ' · clima live via ponte Oracle';
+        else if (data.mh_climate_source === 'live') meta += ' · clima live dal controller';
         else if (data.mh_climate_source === 'rest') meta += ' · clima da storico cloud';
         if (data.mh_data_time) meta += ' · dato delle ' + data.mh_data_time;
         if (data.mh_age_sec !== undefined && data.mh_age_sec >= 0) {
-          const ageMin = Math.round(data.mh_age_sec / 60);
-          meta += ageMin <= 1 ? ' · aggiornato ora' : ' · circa ' + ageMin + ' min fa';
+          if (data.mh_age_sec < 120) meta += ' · ' + data.mh_age_sec + ' s fa';
+          else meta += ' · circa ' + Math.round(data.mh_age_sec / 60) + ' min fa';
         }
+        if (data.mh_climate_source !== 'oracle' &&
+            data.mh_oracle_age_sec !== undefined && data.mh_oracle_age_sec >= 0)
+          meta += ' · ponte Oracle ' + data.mh_oracle_age_sec + ' s fa (fallback ESP)';
         document.getElementById('mh-meta').innerText = meta;
         document.getElementById('mh-status').innerText =
           (data.mh_online ? '🟢 ' : '⚪ ') + (data.mh_status || '--');
@@ -4742,7 +4746,7 @@
             ' · sicurezza ' + Number(data.heater_safety).toFixed(1) +
             ' °C · relè GPIO ' + data.heater_pin +
             (data.heater_configured ? '' : ' (non ancora configurato)');
-          let hMeta = 'Prossimo controllo alla prossima lettura iControl (circa ogni 5 min).';
+          let hMeta = 'Prossimo controllo alla prossima lettura clima iControl.';
           if (data.heater_override_mode)
             hMeta += ' Override ' + (data.heater_override_mode > 0 ? 'ON' : 'OFF') +
               ' ancora ' + fmtDur(data.heater_override_sec) + '.';
