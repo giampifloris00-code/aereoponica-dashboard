@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (data/index.html) +
      login MQTT + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: 461f25a9d72d57d65117e3a7d59e0128e6fc6052029ef9bace767d0fb98b3e0a
+     sha256 sorgente locale: 48ba6f9e05d710bf6e949ed0afe0f9f299c6bc62d8744ba158573729f8fce8ad
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -2239,7 +2239,7 @@
         </div>
       </div>
 
-      <!-- 10. ACCENSIONE SONDA EC A COMANDO (solo locale) -->
+      <!-- 10. ACCENSIONE SONDA EC: hardware locale, timing anche remoto v1.17.5 -->
       <div class="card" style="margin-top: 20px; --card-accent: var(--accent-amber);">
         <div class="card-header">
           <span class="card-title">⚡ Accensione sonda EC a comando</span>
@@ -2252,7 +2252,7 @@
           pH resta in pausa ancora per qualche secondo. Tra una misura e l'altra il valore EC
           mostrato è l'ultima misura vera, attenuato.
         </p>
-        <div style="background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.45); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; font-size: 0.83rem; color: #fecaca;">
+        <div id="ec-power-hardware-warning" style="background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.45); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; font-size: 0.83rem; color: #fecaca;">
           ⚠️ <b>Serve prima il cablaggio:</b> non abilitare finché non hai montato un
           <b>interruttore in serie al VCC della sonda EC</b> (P-MOSFET, transistor PNP o
           canale relè libero con contatti COM/NO), comandato dal GPIO scelto qui sotto,
@@ -2265,14 +2265,14 @@
           subito dopo il cablaggio, oppure ricollega il VCC EC diretto finché non la usi.
         </div>
         <div class="stat-row"><span>Stato live:</span><b id="ec-power-live">--</b></div>
-        <div class="form-group" style="margin-top: 10px;"><label style="display: flex; align-items: center; gap: 8px;">
+        <div class="form-group" id="ec-power-enabled-row" style="margin-top: 10px;"><label style="display: flex; align-items: center; gap: 8px;">
           <input type="checkbox" id="ec-power-enabled" onchange="markEcPowerDirty()"> Abilita accensione EC a comando</label></div>
-        <div class="form-group"><label>Tipo di interruttore EC:</label>
+        <div class="form-group" id="ec-power-type-row"><label>Tipo di interruttore EC:</label>
           <select id="ec-power-type" class="form-input" onchange="markEcPowerDirty()">
             <option value="low" selected>P-MOSFET / PNP / relè attivo basso (basso = EC accesa)</option>
             <option value="high">Relè attivo alto (alto = EC accesa)</option>
           </select></div>
-        <div class="form-group"><label>GPIO comando interruttore EC (uscita):</label>
+        <div class="form-group" id="ec-power-pin-row"><label>GPIO comando interruttore EC (uscita):</label>
           <select id="ec-power-pin" class="form-input" onchange="markEcPowerDirty()">
             <option value="26" selected>GPIO 26 (default)</option>
             <option value="13">GPIO 13</option>
@@ -2298,7 +2298,7 @@
           stanno entro max(20 µS/cm, 2%) e usa la mediana (tetto +25 s: se non si
           stabilizza l'esito è segnalato qui sopra e la calibrazione EC viene rifiutata).
         </p>
-        <button class="btn btn-primary" onclick="saveEcPowerConfig()">💾 Salva accensione EC</button>
+        <button class="btn btn-primary" id="btn-save-ec-power" onclick="saveEcPowerConfig()">💾 Salva accensione EC</button>
         <div id="ec-power-status" style="font-size: 0.82rem; color: var(--text-muted); margin-top: 8px;"></div>
       </div>
 
@@ -2392,7 +2392,6 @@
       // Manutenzione/registro errori: card visibile da remoto (v1.14.2);
       // solo riavvio ESP32 ed export configurazione sono nascosti.
       'Accesso Remoto (MQTT/Oracle)',
-      'Accensione sonda EC a comando',
       'Display Nextion NX4832F035'
       // Mars Hydro iControl: card visibile da remoto, ma form
       // bloccato finche' la finestra sicura non e' aperta (v1.5.1).
@@ -2957,6 +2956,15 @@
     }
 
     function hideLocalOnlyCards() {
+      // v1.17.5: card EC visibile da remoto per i soli timing;
+      // abilitazione/tipo/GPIO e avviso cablaggio restano locali.
+      ['ec-power-hardware-warning', 'ec-power-enabled-row',
+       'ec-power-type-row', 'ec-power-pin-row'].forEach(function (id) {
+        var node = el(id);
+        if (node) node.style.display = 'none';
+      });
+      var ecBtn = el('btn-save-ec-power');
+      if (ecBtn) ecBtn.innerText = '💾 Salva tempi EC';
       var titles = document.querySelectorAll('.card-title');
       var firstHidden = null;
       titles.forEach(function (titleEl) {
@@ -2983,8 +2991,9 @@
           '<p class="remote-local-only-note">Da remoto controlli tutto ' +
           'il resto come in locale. Restano disponibili solo dalla ' +
           'dashboard in rete di casa: configurazione Wi-Fi, assegnazione ' +
-          'pin sonde/valvole, accensione sonda EC a comando (GPIO e ' +
-          'tempi), riavvio ESP32, esportazione configurazione, ' +
+          'pin sonde/valvole, GPIO/tipo/abilitazione accensione EC ' +
+          '(i soli tempi EC sono modificabili qui sotto), riavvio ESP32, ' +
+          'esportazione configurazione, ' +
           'token GitHub e credenziali MQTT ' +
           'dell\'ESP32. Le credenziali MarsPro iControl si inseriscono ' +
           'da remoto solo nella finestra sicura di 15 minuti della sua ' +
@@ -6620,7 +6629,8 @@
         if (st) { st.style.color = '#f87171'; st.innerText = '✗ ' + msg; }
         alert(msg);
       };
-      if (EC_POWER_SAFE_PINS.indexOf(pin) < 0) {
+      const remoteTimingOnly = window.__AEREOPONICA_REMOTE__ === true;
+      if (!remoteTimingOnly && EC_POWER_SAFE_PINS.indexOf(pin) < 0) {
         fail('GPIO non ammesso per il comando EC: scegli uno tra ' +
              EC_POWER_SAFE_PINS.join(', ') + '.');
         return;
@@ -6641,7 +6651,7 @@
         fail('La pausa pH dopo la misura EC deve essere tra 0 e 120 secondi.');
         return;
       }
-      if (enabled) {
+      if (!remoteTimingOnly && enabled) {
         const clash = (currentPots || []).find(p => Number(p.pin) === pin);
         if (clash) {
           fail('GPIO ' + pin + ' è già usato da "' + (clash.name || 'una valvola/pompa') +
@@ -6659,10 +6669,17 @@
       }
       ecPowerDirty = true;  // resta protetto finche' la telemetria conferma
       ecPowerSavedAt = Date.now();
-      sendCommand({ action: "save_ec_power_config", enabled: enabled,
-                    activeHigh: activeHigh, pin: pin,
-                    intervalSec: intervalSec, settleSec: settleSec,
-                    phPauseSec: phPauseSec });
+      if (remoteTimingOnly) {
+        // v1.17.5: da remoto SOLO timing; GPIO/tipo/abilitazione locali.
+        sendCommand({ action: "save_ec_timing_config",
+                      intervalSec: intervalSec, settleSec: settleSec,
+                      phPauseSec: phPauseSec });
+      } else {
+        sendCommand({ action: "save_ec_power_config", enabled: enabled,
+                      activeHigh: activeHigh, pin: pin,
+                      intervalSec: intervalSec, settleSec: settleSec,
+                      phPauseSec: phPauseSec });
+      }
       if (st) {
         st.style.color = 'var(--text-muted)';
         st.innerText = 'Configurazione inviata all\'ESP32: in attesa di conferma dalla telemetria…';
