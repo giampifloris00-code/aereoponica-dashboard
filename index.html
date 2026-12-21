@@ -4,20 +4,24 @@
      Dashboard remota = dashboard locale (data/index.html) +
      login MQTT + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: 2ec214d41e61471a2a14207c73dedfc990b14894ebbcc1d6364404cb2072f567
+     sha256 sorgente locale: 3c8031f1fa061778c1fce7d121e56226d089df2c87dfe594dff7355389edccb5
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
 <html lang="it">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0b111e">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Aeroponica">
   <title>Aeroponica ESP32 - Dashboard Remota</title>
-  <!-- Chart.js da CDN (versione pinnata). Se non raggiungibile (offline / Access Point ESP32)
-       la dashboard funziona comunque: vedi guard in initChart(). -->
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <!-- MQTT.js da CDN (versione pinnata): trasporto remoto MQTT. -->
   <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+  <!-- v1.17: grafici con mini-renderer canvas proprio (MiniChart, sotto):
+       nessuna dipendenza CDN, le curve funzionano anche in AP offline. -->
   <style>
     :root {
       --bg-color: #0b111e;
@@ -766,11 +770,60 @@
       flex-wrap: wrap;
     }
 
+    /* --- v1.17 UX --- */
+    .tabs-nav { position: sticky; top: 8px; z-index: 50; }
+    .btn { min-height: 44px; }
+    .form-input, select.form-input, textarea.form-input { font-size: 16px; min-height: 44px; }
+    .status-strip {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+      background: var(--card-bg); border: 1px solid var(--card-border);
+      border-radius: var(--radius); padding: 12px 14px; margin-bottom: 16px;
+    }
+    .status-strip .strip-main { font-weight: 700; font-size: 1rem; margin-right: 4px; }
+    .status-strip .strip-main.ok { color: #34d399; }
+    .status-strip .strip-main.warn { color: #fbbf24; }
+    .status-strip .strip-main.danger { color: #fb7185; }
+    .strip-chip {
+      font-size: 0.8rem; font-weight: 600; padding: 5px 10px; border-radius: 12px;
+      background: rgba(30, 41, 59, 0.8); border: 1px solid var(--card-border);
+      color: var(--text-muted); white-space: nowrap;
+    }
+    .strip-chip.on { color: #34d399; border-color: rgba(16,185,129,.45); }
+    .strip-chip.alarm { color: #fb7185; border-color: rgba(244,63,94,.5); }
+    .spark-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+    .spark-row canvas { flex: 1; height: 34px; min-width: 0; }
+    .spark-delta { font-size: 0.78rem; color: var(--text-muted); white-space: nowrap; }
+    .accordion-toggle {
+      margin-left: auto; background: transparent; border: 1px solid var(--card-border);
+      color: var(--text-muted); border-radius: 8px; min-width: 44px; min-height: 44px;
+      cursor: pointer; font-size: 1rem; flex: none;
+    }
     @media (max-width: 768px) {
-      body { padding: 12px; }
-      .card-value { font-size: 2.2rem; }
-      .tab-btn { min-width: 110px; font-size: 0.82rem; padding: 8px 12px; }
-      .chart-wrapper { height: 280px; }
+      body { padding: 12px; padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
+      .logo-text h1 { font-size: 1.15rem; }
+      .dashboard-grid { grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+      .dashboard-grid .card { padding: 12px; }
+      .card-value { font-size: 1.65rem; }
+      .card-unit { font-size: 0.85rem; }
+      .card-title { font-size: 0.72rem; }
+      .range-labels { font-size: 0.62rem; }
+      .indicator-pill { font-size: 0.62rem; padding: 3px 7px; }
+      .chart-wrapper { height: 300px; }
+      .chart-container { padding: 12px; }
+      /* Bottom navigation: tutte le 7 sezioni sempre visibili/toccabili */
+      .tabs-nav {
+        position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 100;
+        margin: 0; border-radius: 0; border-left: none; border-right: none; border-bottom: none;
+        padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+        background: rgba(11, 17, 30, 0.96); overflow: visible;
+      }
+      .tab-btn {
+        flex: 1 1 0; min-width: 0; min-height: 52px; padding: 4px 1px;
+        flex-direction: column; gap: 2px; font-size: 0.58rem; line-height: 1.1;
+      }
+      .tab-btn .tab-icon { font-size: 1.15rem; }
+      .card.accordion-closed > *:not(.card-header) { display: none !important; }
+      .card.accordion-closed .card-header { margin-bottom: 0; }
     }
 
     /* === Dashboard remota (generata da tools/build_remote.py) === */
@@ -824,7 +877,7 @@
         <div class="logo-icon">🌱</div>
         <div class="logo-text">
           <h1>Aeroponica ESP32 - Multi-Scheda</h1>
-          <p>Modulo pH-4502C & Sonda TDS Meter V1.0 (EC µS/cm)</p>
+          <p>Controllo soluzione, clima e nebulizzazione</p>
         </div>
       </div>
 
@@ -842,22 +895,31 @@
     <div id="remote-offline-banner"></div>
 
     <nav class="tabs-nav">
-      <button class="tab-btn active" onclick="switchTab('dashboard')">📊 Dashboard</button>
-      <button class="tab-btn" onclick="switchTab('impianto')">🚰 Impianto</button>
-      <button class="tab-btn" onclick="switchTab('programmazione')">⏱️ Programmazione</button>
-      <button class="tab-btn" onclick="switchTab('icontrol')">🌡️ iControl</button>
-      <button class="tab-btn" onclick="switchTab('grafici')">📈 Grafici</button>
-      <button class="tab-btn" onclick="switchTab('calibrazione')">🧪 Calibrazione</button>
-      <button class="tab-btn" onclick="switchTab('configurazione')">⚙️ Configurazione</button>
+      <button class="tab-btn active" data-tab="dashboard" onclick="switchTab('dashboard')"><span class="tab-icon">📊</span><span class="tab-label">Dashboard</span></button>
+      <button class="tab-btn" data-tab="impianto" onclick="switchTab('impianto')"><span class="tab-icon">🚰</span><span class="tab-label">Impianto</span></button>
+      <button class="tab-btn" data-tab="programmazione" onclick="switchTab('programmazione')"><span class="tab-icon">⏱️</span><span class="tab-label">Programma</span></button>
+      <button class="tab-btn" data-tab="icontrol" onclick="switchTab('icontrol')"><span class="tab-icon">🌡️</span><span class="tab-label">iControl</span></button>
+      <button class="tab-btn" data-tab="grafici" onclick="switchTab('grafici')"><span class="tab-icon">📈</span><span class="tab-label">Grafici</span></button>
+      <button class="tab-btn" data-tab="calibrazione" onclick="switchTab('calibrazione')"><span class="tab-icon">🧪</span><span class="tab-label">Calibra</span></button>
+      <button class="tab-btn" data-tab="configurazione" onclick="switchTab('configurazione')"><span class="tab-icon">⚙️</span><span class="tab-label">Config</span></button>
     </nav>
 
     <!-- SCHEDA 1: DASHBOARD -->
     <div id="tab-dashboard" class="tab-pane active">
+      <div class="status-strip" id="status-strip" aria-live="polite">
+        <span class="strip-main" id="strip-main">⏳ In attesa di telemetria…</span>
+        <span class="strip-chip" id="strip-spray">💧 Spruzzo: --</span>
+        <span class="strip-chip" id="strip-light">💡 Luce: --</span>
+        <span class="strip-chip" id="strip-dehum">💧 Deumid.: --</span>
+        <span class="strip-chip" id="strip-heater">🔥 Riscald.: --</span>
+        <span class="strip-chip" id="strip-age">Dato: --</span>
+      </div>
       <div class="dashboard-grid">
         <div class="card" style="--card-accent: var(--accent-cyan);">
           <div class="card-header"><span class="card-title">🌡️ Temp. Soluzione</span><span class="indicator-pill" id="temp-pill">Attesa dati</span></div>
           <div class="card-value-group"><span class="card-value" id="val-temp">--.-</span><span class="card-unit">°C</span></div>
           <div class="range-bar"><div class="range-fill" id="temp-bar" style="width: 50%; background: var(--accent-cyan);"></div></div>
+          <div class="spark-row"><canvas id="spark-temp" height="34"></canvas><span class="spark-delta" id="spark-temp-delta">tendenza --</span></div>
           <div class="range-labels"><span>10°C</span><span>Target: 18 - 22°C</span><span>35°C</span></div>
         </div>
 
@@ -865,6 +927,7 @@
           <div class="card-header"><span class="card-title">🧪 pH Soluzione (pH-4502C)</span><span class="indicator-pill" id="ph-pill">Attesa dati</span></div>
           <div class="card-value-group"><span class="card-value" id="val-ph">-.--</span><span class="card-unit">pH</span></div>
           <div class="range-bar"><div class="range-fill" id="ph-bar" style="width: 60%; background: var(--accent-green);"></div></div>
+          <div class="spark-row"><canvas id="spark-ph" height="34"></canvas><span class="spark-delta" id="spark-ph-delta">tendenza --</span></div>
           <div class="range-labels"><span>pH 4.0</span><span>Target: 5.5 - 6.5</span><span>pH 10.0</span></div>
         </div>
 
@@ -873,6 +936,7 @@
           <div class="card-header"><span class="card-title">⚡ Conducibilità Elettrica (EC)</span><span class="indicator-pill" id="ec-pill">Attesa dati</span></div>
           <div class="card-value-group"><span class="card-value" id="val-ec">----</span><span class="card-unit">µS/cm</span></div>
           <div class="range-bar"><div class="range-fill" id="ec-bar" style="width: 50%; background: var(--accent-amber);"></div></div>
+          <div class="spark-row"><canvas id="spark-ec" height="34"></canvas><span class="spark-delta" id="spark-ec-delta">tendenza --</span></div>
           <div class="range-labels">
             <span id="ec-ms-label">~0.00 mS/cm</span>
             <span>Target: 1200 - 2200 µS/cm</span>
@@ -882,9 +946,10 @@
 
         <!-- LIVELLO ACQUA CARD -->
         <div class="card" style="--card-accent: var(--accent-blue);">
-          <div class="card-header"><span class="card-title">💧 Livello Acqua Serbatoio</span><span class="indicator-pill" id="wl-pill">Attesa dati</span></div>
+          <div class="card-header"><span class="card-title">💧 Livello serbatoio secondario</span><span class="indicator-pill" id="wl-pill">Attesa dati</span></div>
           <div class="card-value-group"><span class="card-value" id="val-wl">--.-</span><span class="card-unit">%</span></div>
           <div class="range-bar"><div class="range-fill" id="wl-bar" style="width: 50%; background: var(--accent-blue);"></div></div>
+          <div class="spark-row"><canvas id="spark-wl" height="34"></canvas><span class="spark-delta" id="spark-wl-delta">tendenza --</span></div>
           <div class="range-labels">
             <span>0%</span>
             <span id="wl-raw-label">ADC: ---</span>
@@ -1429,7 +1494,7 @@
         <div class="history-status" id="aero-history-status">Apri questa scheda per caricare lo storico dall'ESP32.</div>
         <div class="chart-wrapper"><canvas id="aeroChart"></canvas>
           <div id="aero-chart-offline-msg" style="display:none; padding: 24px; text-align: center; color: var(--text-muted);">
-            📈 Grafico non disponibile offline (libreria Chart.js non raggiungibile).<br>
+            📈 Grafico non inizializzato.<br>
             Resoconto testuale, esportazione CSV, dati in tempo reale e comandi restano attivi.
           </div>
         </div>
@@ -1489,7 +1554,7 @@
         <div class="history-status" id="box-history-status">Apri questa scheda per caricare lo storico dall'ESP32.</div>
         <div class="chart-wrapper"><canvas id="boxChart"></canvas>
           <div id="box-chart-offline-msg" style="display:none; padding: 24px; text-align: center; color: var(--text-muted);">
-            📈 Grafico non disponibile offline (libreria Chart.js non raggiungibile).<br>
+            📈 Grafico non inizializzato.<br>
             Resoconto testuale, esportazione CSV, dati in tempo reale e comandi restano attivi.
           </div>
         </div>
@@ -3183,12 +3248,10 @@
       const targetPane = document.getElementById('tab-' + tabId);
       if (targetPane) targetPane.classList.add('active');
 
-      const buttons = document.querySelectorAll('.tab-btn');
-      buttons.forEach(btn => {
-        if (btn.getAttribute('onclick') && btn.getAttribute('onclick').includes(tabId)) {
-          btn.classList.add('active');
-        }
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        if (btn.getAttribute('data-tab') === tabId) btn.classList.add('active');
       });
+      try { history.replaceState(null, '', '#' + tabId); } catch (e) {}
 
       if (tabId === 'grafici') {
         Object.values(HISTORY_SECTIONS).forEach(sec => {
@@ -3505,86 +3568,227 @@
     }
     function setHistoryRange(section, hours) { loadHistory(section, hours); }
 
+    // --- MiniChart v1.17: renderer canvas proprio, zero CDN ---
+    // Sostituisce Chart.js (prima da jsdelivr: in AP offline niente
+    // curve proprio in emergenza). API minima compatibile con l'uso
+    // esistente: data.labels/datasets[].data, update(), resize().
+    // Ogni dataset e' normalizzato sulla propria scala (suggestedMin/
+    // Max o min/max, espansa dai dati); gap null = interruzione linea;
+    // stepped e borderDash supportati; tap/hover = tooltip valori.
+    function MiniChart(canvas, datasets, scales, section) {
+      this.canvas = canvas;
+      this.data = { labels: [], datasets: datasets };
+      this.scales = scales || {};
+      this.section = section;
+      this.hoverIdx = null;
+      const self = this;
+      const pick = ev => {
+        const r = canvas.getBoundingClientRect();
+        const x = (ev.touches ? ev.touches[0].clientX : ev.clientX) - r.left;
+        const n = self.data.labels.length;
+        if (!n || !self._plot) return;
+        const f = (x - self._plot.x0) / Math.max(1, self._plot.x1 - self._plot.x0);
+        self.hoverIdx = Math.max(0, Math.min(n - 1, Math.round(f * (n - 1))));
+        self.draw();
+      };
+      canvas.addEventListener('pointermove', pick);
+      canvas.addEventListener('pointerdown', pick);
+      canvas.addEventListener('pointerleave', () => { self.hoverIdx = null; self.draw(); });
+      if (window.ResizeObserver) {
+        this._ro = new ResizeObserver(() => self.draw());
+        this._ro.observe(canvas.parentElement || canvas);
+      }
+    }
+    MiniChart.prototype.resize = function() { this.draw(); };
+    MiniChart.prototype.update = function() { this.draw(); };
+    MiniChart.prototype._range = function(ds) {
+      const sc = this.scales[ds.yAxisID] || {};
+      let lo = (sc.min !== undefined) ? sc.min : sc.suggestedMin;
+      let hi = (sc.max !== undefined) ? sc.max : sc.suggestedMax;
+      let dLo = null, dHi = null;
+      ds.data.forEach(v => {
+        const n = validNum(v);
+        if (n === null) return;
+        if (dLo === null || n < dLo) dLo = n;
+        if (dHi === null || n > dHi) dHi = n;
+      });
+      if (lo === undefined || lo === null) lo = (dLo === null ? 0 : dLo);
+      if (hi === undefined || hi === null) hi = (dHi === null ? 1 : dHi);
+      if (dLo !== null && dLo < lo) lo = dLo;
+      if (dHi !== null && dHi > hi) hi = dHi;
+      if (hi <= lo) hi = lo + 1;
+      const pad = (hi - lo) * 0.04;
+      return [lo - pad, hi + pad];
+    };
+    MiniChart.prototype.draw = function() {
+      const canvas = this.canvas;
+      const parent = canvas.parentElement;
+      const W = parent ? parent.clientWidth : canvas.clientWidth;
+      const H = parent ? parent.clientHeight : canvas.clientHeight;
+      if (!W || !H) return; // tab nascosta: ridisegna al resize/switch
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
+      canvas.style.width = W + 'px';
+      canvas.style.height = H + 'px';
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+      const labels = this.data.labels, sets = this.data.datasets;
+      // Legenda (a capo se serve)
+      ctx.font = '11px -apple-system, sans-serif';
+      ctx.textBaseline = 'middle';
+      let lx = 6, ly = 10;
+      sets.forEach(ds => {
+        const tw = ctx.measureText(ds.label).width + 26;
+        if (lx + tw > W - 4 && lx > 6) { lx = 6; ly += 16; }
+        ctx.strokeStyle = ds.borderColor; ctx.lineWidth = 2;
+        ctx.setLineDash(ds.borderDash || []);
+        ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + 16, ly); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#cbd5e1'; ctx.textAlign = 'left';
+        ctx.fillText(ds.label, lx + 20, ly);
+        lx += tw;
+      });
+      const x0 = 38, x1 = W - 8, y0 = ly + 14, y1 = H - 22;
+      this._plot = { x0: x0, x1: x1, y0: y0, y1: y1 };
+      // Griglia + etichette asse sinistro (prima scala)
+      ctx.font = '10px -apple-system, sans-serif';
+      const r0 = sets.length ? this._range(sets[0]) : [0, 1];
+      for (let i = 0; i <= 4; i++) {
+        const y = y0 + (y1 - y0) * i / 4;
+        ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
+        ctx.fillStyle = sets.length ? sets[0].borderColor : '#64748b';
+        ctx.textAlign = 'right';
+        const v = r0[1] - (r0[1] - r0[0]) * i / 4;
+        ctx.fillText(Math.abs(v) >= 100 ? String(Math.round(v)) : v.toFixed(1), x0 - 4, y);
+      }
+      const n = labels.length;
+      if (!n) {
+        ctx.fillStyle = '#94a3b8'; ctx.textAlign = 'center'; ctx.font = '13px -apple-system, sans-serif';
+        ctx.fillText('Nessun dato nel periodo', (x0 + x1) / 2, (y0 + y1) / 2);
+        return;
+      }
+      const X = i => (n === 1) ? (x0 + x1) / 2 : x0 + (x1 - x0) * i / (n - 1);
+      // Etichette tempo
+      ctx.fillStyle = '#64748b'; ctx.textAlign = 'center';
+      const ticks = Math.min(6, n);
+      for (let t = 0; t < ticks; t++) {
+        const i = Math.round(t * (n - 1) / Math.max(1, ticks - 1));
+        ctx.fillText(String(labels[i] || ''), Math.max(x0 + 14, Math.min(x1 - 14, X(i))), H - 10);
+      }
+      sets.forEach(ds => {
+        const r = this._range(ds);
+        const Y = v => y1 - (v - r[0]) / (r[1] - r[0]) * (y1 - y0);
+        ctx.strokeStyle = ds.borderColor;
+        ctx.lineWidth = ds.borderWidth || 2;
+        ctx.setLineDash(ds.borderDash || []);
+        ctx.lineJoin = 'round';
+        let started = false, prevX = 0, prevY = 0;
+        const path = [];
+        for (let i = 0; i < n; i++) {
+          const v = validNum(ds.data[i]);
+          if (v === null) { started = false; path.push(null); continue; }
+          const x = X(i), y = Y(v);
+          path.push([x, y]);
+          if (!started) { ctx.beginPath(); ctx.moveTo(x, y); started = true; }
+          else if (ds.stepped) { ctx.lineTo(x, prevY); ctx.lineTo(x, y); }
+          else ctx.lineTo(x, y);
+          prevX = x; prevY = y;
+          const nv = (i + 1 < n) ? validNum(ds.data[i + 1]) : null;
+          if (nv === null) ctx.stroke();
+        }
+        if (started) ctx.stroke();
+        ctx.setLineDash([]);
+        if (ds.fill) {
+          ctx.fillStyle = ds.backgroundColor || 'rgba(255,255,255,0.08)';
+          let seg = [];
+          const flush = () => {
+            if (seg.length < 2) { seg = []; return; }
+            ctx.beginPath(); ctx.moveTo(seg[0][0], y1);
+            seg.forEach(pt => ctx.lineTo(pt[0], pt[1]));
+            ctx.lineTo(seg[seg.length - 1][0], y1); ctx.closePath(); ctx.fill();
+            seg = [];
+          };
+          path.forEach(pt => { if (pt) seg.push(pt); else flush(); });
+          flush();
+        }
+      });
+      // Tooltip tap/hover
+      if (this.hoverIdx !== null && this.hoverIdx < n) {
+        const i = this.hoverIdx, x = X(i);
+        ctx.strokeStyle = 'rgba(148,163,184,0.6)'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
+        const sec = HISTORY_SECTIONS[this.section];
+        const epoch = sec && sec.epochs ? sec.epochs[i] : null;
+        const lines = [epoch ? formatHistoryDateTime(epoch) : String(labels[i] || '')];
+        sets.forEach((ds, di) => {
+          const sensor = historySensorsFor(this.section)[di];
+          const v = validNum(ds.data[i]);
+          lines.push(ds.label + ': ' + (v === null
+            ? (this.section === 'box' ? 'dato assente' : 'sonda guasta')
+            : v.toFixed(sensor ? sensor.dec : 1)));
+        });
+        ctx.font = '11px -apple-system, sans-serif';
+        const bw = Math.max.apply(null, lines.map(l => ctx.measureText(l).width)) + 16;
+        const bh = lines.length * 15 + 10;
+        let bx = x + 10; if (bx + bw > W - 4) bx = x - bw - 10;
+        const by = Math.max(y0, Math.min(y1 - bh, y0 + 6));
+        ctx.fillStyle = 'rgba(15,23,42,0.95)';
+        ctx.strokeStyle = 'rgba(71,85,105,0.9)';
+        ctx.beginPath(); ctx.rect(bx, by, bw, bh); ctx.fill(); ctx.stroke();
+        ctx.textAlign = 'left';
+        lines.forEach((l, li) => {
+          ctx.fillStyle = li === 0 ? '#f1f5f9' : (sets[li - 1] ? sets[li - 1].borderColor : '#cbd5e1');
+          ctx.fillText(l, bx + 8, by + 12 + li * 15);
+        });
+      }
+    };
+
     function initChart() {
-      // Offline / Access Point: Chart.js (CDN) puo' mancare. I grafici degradano,
-      // ma dati e comandi devono funzionare: mai lanciare eccezioni da qui.
+      // v1.17: MiniChart proprio, nessuna CDN: i grafici funzionano
+      // anche offline/AP. Mai lanciare eccezioni da qui.
       const configs = {
         aero: {
           canvas: 'aeroChart', offline: 'aero-chart-offline-msg',
           datasets: [
-            { label: 'Temp acqua (°C)', borderColor: '#06b6d4', backgroundColor: 'rgba(6, 182, 212, 0.1)', data: [], yAxisID: 'yTemp', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2 },
-            { label: 'pH', borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.1)', data: [], yAxisID: 'yPH', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2 },
-            { label: 'EC (µS/cm)', borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.1)', data: [], yAxisID: 'yEC', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2 },
-            { label: 'Livello secondario (%)', borderColor: '#a78bfa', backgroundColor: 'rgba(167, 139, 250, 0.1)', data: [], yAxisID: 'yLevel', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2 }
+            { label: 'Temp acqua (°C)', borderColor: '#06b6d4', backgroundColor: 'rgba(6, 182, 212, 0.1)', data: [], yAxisID: 'yTemp', borderWidth: 2 },
+            { label: 'pH', borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.1)', data: [], yAxisID: 'yPH', borderWidth: 2 },
+            { label: 'EC (µS/cm)', borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.1)', data: [], yAxisID: 'yEC', borderWidth: 2 },
+            { label: 'Livello secondario (%)', borderColor: '#a78bfa', backgroundColor: 'rgba(167, 139, 250, 0.1)', data: [], yAxisID: 'yLevel', borderWidth: 2 }
           ],
           scales: {
-            yTemp: { type: 'linear', position: 'left', suggestedMin: 10, suggestedMax: 35, grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#06b6d4' } },
-            yPH: { type: 'linear', position: 'right', suggestedMin: 4.0, suggestedMax: 10.0, grid: { drawOnChartArea: false }, ticks: { color: '#10b981' } },
-            yEC: { type: 'linear', position: 'right', suggestedMin: 0, suggestedMax: 3500, grid: { drawOnChartArea: false }, ticks: { color: '#f59e0b' } },
-            yLevel: { type: 'linear', position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false }, ticks: { color: '#a78bfa' } }
+            yTemp: { suggestedMin: 10, suggestedMax: 35 },
+            yPH: { suggestedMin: 4.0, suggestedMax: 10.0 },
+            yEC: { suggestedMin: 0, suggestedMax: 3500 },
+            yLevel: { min: 0, max: 100 }
           }
         },
         box: {
           canvas: 'boxChart', offline: 'box-chart-offline-msg',
           datasets: [
-            { label: 'Temp aria (°C)', borderColor: '#f97316', backgroundColor: 'rgba(249, 115, 22, 0.1)', data: [], yAxisID: 'yTemp', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2 },
-            { label: 'Umidità aria (%)', borderColor: '#38bdf8', backgroundColor: 'rgba(56, 189, 248, 0.1)', data: [], yAxisID: 'yHumi', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2 },
-            { label: 'VPD (kPa)', borderColor: '#4ade80', backgroundColor: 'rgba(74, 222, 128, 0.1)', data: [], yAxisID: 'yVpd', tension: 0.35, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2, borderDash: [2, 2] },
-            { label: 'Riscaldatore acceso (% finestra)', borderColor: '#fb7185', backgroundColor: 'rgba(251, 113, 133, 0.14)', data: [], yAxisID: 'yHeater', tension: 0, stepped: true, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2, fill: true },
-            { label: 'Target attivo (°C)', borderColor: '#facc15', backgroundColor: 'rgba(250, 204, 21, 0.1)', data: [], yAxisID: 'yTemp', tension: 0, stepped: true, spanGaps: false, pointRadius: 0, pointHoverRadius: 3, borderWidth: 2, borderDash: [6, 3] }
+            { label: 'Temp aria (°C)', borderColor: '#f97316', backgroundColor: 'rgba(249, 115, 22, 0.1)', data: [], yAxisID: 'yTemp', borderWidth: 2 },
+            { label: 'Umidità aria (%)', borderColor: '#38bdf8', backgroundColor: 'rgba(56, 189, 248, 0.1)', data: [], yAxisID: 'yHumi', borderWidth: 2 },
+            { label: 'VPD (kPa)', borderColor: '#4ade80', backgroundColor: 'rgba(74, 222, 128, 0.1)', data: [], yAxisID: 'yVpd', borderDash: [2, 2], borderWidth: 2 },
+            { label: 'Riscaldatore acceso (% finestra)', borderColor: '#fb7185', backgroundColor: 'rgba(251, 113, 133, 0.14)', data: [], yAxisID: 'yHeater', stepped: true, fill: true, borderWidth: 2 },
+            { label: 'Target attivo (°C)', borderColor: '#facc15', backgroundColor: 'rgba(250, 204, 21, 0.1)', data: [], yAxisID: 'yTemp', stepped: true, borderDash: [6, 3], borderWidth: 2 }
           ],
           scales: {
-            yTemp: { type: 'linear', position: 'left', suggestedMin: 10, suggestedMax: 35, grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#f97316' } },
-            yHumi: { type: 'linear', position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false }, ticks: { color: '#38bdf8' } },
-            yVpd: { type: 'linear', position: 'right', suggestedMin: 0, suggestedMax: 2, grid: { drawOnChartArea: false }, ticks: { color: '#4ade80' } },
-            yHeater: { type: 'linear', position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false }, ticks: { color: '#fb7185' } }
+            yTemp: { suggestedMin: 10, suggestedMax: 35 },
+            yHumi: { min: 0, max: 100 },
+            yVpd: { suggestedMin: 0, suggestedMax: 2 },
+            yHeater: { min: 0, max: 100 }
           }
         }
       };
-      if (typeof Chart === 'undefined') {
-        Object.values(configs).forEach(cfg => {
-          const offlineMsg = document.getElementById(cfg.offline);
-          if (offlineMsg) offlineMsg.style.display = 'block';
-        });
-        console.warn('Chart.js non disponibile (offline?): grafici disattivati, dashboard attiva.');
-        return;
-      }
       Object.keys(configs).forEach(section => {
         const sec = HISTORY_SECTIONS[section];
         const cfg = configs[section];
         try {
-          const ctx = document.getElementById(cfg.canvas).getContext('2d');
-          sec.chart = new Chart(ctx, {
-            type: 'line',
-            data: { labels: [], datasets: cfg.datasets },
-            options: {
-              responsive: true, maintainAspectRatio: false, animation: { duration: 200 },
-              interaction: { mode: 'index', intersect: false },
-              scales: Object.assign({
-                x: { grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#64748b', maxTicksLimit: 8, maxRotation: 0, autoSkip: true } }
-              }, cfg.scales),
-              plugins: {
-                legend: { labels: { color: '#cbd5e1' } },
-                tooltip: {
-                  callbacks: {
-                    title: items => {
-                      const epoch = items.length ? sec.epochs[items[0].dataIndex] : null;
-                      return epoch ? formatHistoryDateTime(epoch) : '';
-                    },
-                    label: item => {
-                      const sensor = historySensorsFor(section)[item.datasetIndex];
-                      if (item.parsed.y === null || item.parsed.y === undefined) {
-                        return item.dataset.label + (section === 'box'
-                          ? ': dato assente' : ': sonda guasta');
-                      }
-                      return item.dataset.label + ': ' +
-                        item.parsed.y.toFixed(sensor ? sensor.dec : 1);
-                    }
-                  }
-                }
-              }
-            }
-          });
+          sec.chart = new MiniChart(document.getElementById(cfg.canvas),
+                                    cfg.datasets, cfg.scales, section);
+          sec.chart.draw();
         } catch (e) {
           sec.chart = null;
           const offlineMsg = document.getElementById(cfg.offline);
@@ -3697,7 +3901,7 @@
     }
     function renderHistoryChart(section, data) {
       const sec = HISTORY_SECTIONS[section];
-      if (!sec.chart) return; // offline senza Chart.js: resoconto e CSV restano ok
+      if (!sec.chart) return; // grafico non inizializzato: resoconto e CSV restano ok
       sec.epochs = [];
       sec.chart.data.labels = [];
       sec.chart.data.datasets.forEach(d => { d.data = []; });
@@ -3971,6 +4175,173 @@
           }
         }, 1200);
       }
+    }
+
+    // --- v1.17: striscia stato impianto + tendenza card + accordion ---
+    let lastLiveAtMs = 0;
+    const sparkSamples = { temp: [], ph: [], ec: [], wl: [] };
+    const SPARK_CFG = {
+      temp: { dec: 1, unit: '°C', color: '#06b6d4' },
+      ph: { dec: 2, unit: '', color: '#10b981' },
+      ec: { dec: 0, unit: ' µS', color: '#f59e0b' },
+      wl: { dec: 1, unit: '%', color: '#3b82f6' }
+    };
+    function fmtCountdown(sec) {
+      sec = Math.max(0, Math.round(sec));
+      return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+    }
+    function setChip(id, text, cls) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.innerText = text;
+      el.className = 'strip-chip' + (cls ? ' ' + cls : '');
+    }
+    function updateStatusStrip(data, incomingPart) {
+      if (!incomingPart || incomingPart === 'live') lastLiveAtMs = Date.now();
+      const alarms = [];
+      if (data.temp_ok === false) alarms.push('temp guasta');
+      if (data.ph_ok === false) alarms.push('pH guasta');
+      if (data.ec_ok === false) alarms.push('EC guasta');
+      if (data.wl_ok === false) alarms.push('livello guasto');
+      const th = currentThresholds;
+      if (th) {
+        const t = validNum(data.temp), ph = validNum(data.ph), ec = validNum(data.ec);
+        if (t !== null && data.temp_ok !== false && th.tempMax !== null && t > th.tempMax)
+          alarms.push('temp alta');
+        if (ph !== null && data.ph_ok !== false && !data.ph_hold &&
+            ((th.phMin !== null && ph < th.phMin) || (th.phMax !== null && ph > th.phMax)))
+          alarms.push('pH fuori banda');
+        if (ec !== null && data.ec_ok !== false && !data.ec_hold && !data.ec_held &&
+            ((th.ecMin !== null && ec < th.ecMin) || (th.ecMax !== null && ec > th.ecMax)))
+          alarms.push('EC fuori banda');
+      }
+      if (Number(data.mh_alarm_bits || 0) > 0) alarms.push('clima iControl');
+      if (data.mh_act_dehum_alarm === 5) alarms.push('vaschetta deumid. piena');
+      if (Number(data.heater_alarm_bits || 0) > 0) alarms.push('riscaldatore');
+      if (data.robust_safe_mode) alarms.push('modalità sicura');
+      const main = document.getElementById('strip-main');
+      if (main) {
+        if (!lastLiveAtMs) {
+          main.innerText = '⏳ In attesa di telemetria…';
+          main.className = 'strip-main warn';
+        } else if (alarms.length) {
+          main.innerText = '🔴 ' + alarms.length + (alarms.length === 1 ? ' allarme: ' : ' allarmi: ') +
+            alarms.join(' · ');
+          main.className = 'strip-main danger';
+        } else {
+          main.innerText = '🟢 Impianto OK';
+          main.className = 'strip-main ok';
+        }
+      }
+      if (data.mist_phase !== undefined) {
+        const rem = Number(data.mist_remaining_sec) || 0;
+        setChip('strip-spray', data.mist_phase === 'SPRAY'
+          ? '💧 Nebulizza (' + fmtCountdown(rem) + ')'
+          : '💧 Spruzzo tra ' + fmtCountdown(rem) +
+            ' · ' + (data.mist_is_day ? 'giorno' : 'notte'),
+          data.mist_phase === 'SPRAY' ? 'on' : '');
+      }
+      if (data.mh_act_light_on !== undefined && data.mh_act_light_on >= 0)
+        setChip('strip-light', '💡 Luce ' + (data.mh_act_light_on
+          ? 'ON' + (data.mh_act_light_level >= 0 ? ' ' + data.mh_act_light_level + '%' : '')
+          : 'OFF'), data.mh_act_light_on ? 'on' : '');
+      if (data.mh_act_dehum_on !== undefined && data.mh_act_dehum_on >= 0)
+        setChip('strip-dehum', '💧 Deumid. ' + (data.mh_act_dehum_on ? 'ON' : 'OFF'),
+          data.mh_act_dehum_alarm === 5 ? 'alarm' : (data.mh_act_dehum_on ? 'on' : ''));
+      if (data.heater_enabled !== undefined)
+        setChip('strip-heater', '🔥 Riscald. ' + (!data.heater_enabled ? '--'
+          : (data.heater_on ? 'ON' : 'OFF')),
+          Number(data.heater_alarm_bits || 0) > 0 ? 'alarm' : (data.heater_on ? 'on' : ''));
+      updateStripAge();
+    }
+    function updateStripAge() {
+      if (!lastLiveAtMs) { setChip('strip-age', 'Dato: --'); return; }
+      const sec = Math.round((Date.now() - lastLiveAtMs) / 1000);
+      setChip('strip-age', 'Dato: ' + (sec < 2 ? 'ora' : sec + ' s fa'),
+        sec > 60 ? 'alarm' : '');
+    }
+    setInterval(updateStripAge, 5000);
+
+    // Tendenza ultima ora nelle card principali: campioni live ogni
+    // >=30 s (solo in pagina, niente carico firmware), sparkline +
+    // delta rispetto a ~1 h fa (o al primo campione disponibile).
+    let lastSparkAtMs = 0;
+    function updateSparks(data) {
+      const now = Date.now();
+      if (now - lastSparkAtMs < 30000 && lastSparkAtMs) return;
+      lastSparkAtMs = now;
+      const vals = {
+        temp: data.temp_ok === false ? null : validNum(data.temp),
+        ph: (data.ph_ok === false || data.ph_hold) ? null : validNum(data.ph),
+        ec: (data.ec_ok === false || data.ec_hold || data.ec_held)
+          ? null : (validNum(data.ec) === null ? null : data.ec * 1000),
+        wl: data.wl_ok === false ? null : validNum(data.waterLevel)
+      };
+      Object.keys(SPARK_CFG).forEach(key => {
+        const arr = sparkSamples[key];
+        arr.push({ t: now, v: vals[key] });
+        while (arr.length && now - arr[0].t > 3600000) arr.shift();
+        drawSpark(key);
+      });
+    }
+    function drawSpark(key) {
+      const canvas = document.getElementById('spark-' + key);
+      const deltaEl = document.getElementById('spark-' + key + '-delta');
+      if (!canvas) return;
+      const arr = sparkSamples[key].filter(p => p.v !== null);
+      const cfg = SPARK_CFG[key];
+      if (arr.length < 2) {
+        if (deltaEl) deltaEl.innerText = 'tendenza --';
+        return;
+      }
+      const first = arr[0], last = arr[arr.length - 1];
+      const d = last.v - first.v;
+      const mins = Math.max(1, Math.round((last.t - first.t) / 60000));
+      if (deltaEl) deltaEl.innerText = (d > 0 ? '▲ +' : (d < 0 ? '▼ ' : '= ')) +
+        d.toFixed(cfg.dec) + cfg.unit + ' / ' + mins + ' min';
+      const W = canvas.clientWidth || 120, H = 34;
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = W * dpr; canvas.height = H * dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      let lo = Math.min.apply(null, arr.map(p => p.v));
+      let hi = Math.max.apply(null, arr.map(p => p.v));
+      if (hi <= lo) { hi += 0.5; lo -= 0.5; }
+      ctx.strokeStyle = cfg.color; ctx.lineWidth = 1.8; ctx.lineJoin = 'round';
+      ctx.beginPath();
+      arr.forEach((p, i) => {
+        const x = 2 + (W - 4) * (p.t - first.t) / Math.max(1, last.t - first.t);
+        const y = H - 3 - (H - 6) * (p.v - lo) / (hi - lo);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+
+    // Accordion mobile per Configurazione/iControl: card richiudibili
+    // dal titolo (solo <=768px via CSS; su desktop tutto aperto).
+    // Aperte di default: manutenzione e clima iControl.
+    function initAccordions() {
+      const keepOpen = ['maintenance-card', 'mh-climate-card', 'mh-act-card'];
+      document.querySelectorAll('#tab-configurazione .card, #tab-icontrol .card')
+        .forEach(card => {
+          const header = card.querySelector(':scope > .card-header');
+          if (!header || header.querySelector('.accordion-toggle')) return;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'accordion-toggle';
+          btn.setAttribute('aria-label', 'Apri/chiudi sezione');
+          const sync = () => {
+            btn.innerText = card.classList.contains('accordion-closed') ? '▸' : '▾';
+          };
+          btn.addEventListener('click', () => {
+            card.classList.toggle('accordion-closed');
+            sync();
+          });
+          header.appendChild(btn);
+          if (window.innerWidth <= 768 && keepOpen.indexOf(card.id) < 0)
+            card.classList.add('accordion-closed');
+          sync();
+        });
     }
 
     function connectWebSocket() {
@@ -4988,6 +5359,8 @@
         renderExtraSensorsList(data.extra_sensors);
         renderDashboardExtraSensors(data.extra_sensors);
       }
+      updateStatusStrip(data, incomingPart);
+      if (!incomingPart || incomingPart === 'live') updateSparks(data);
     }
 
     function renderDashboardSummary(pots) {
@@ -6536,6 +6909,9 @@
       // Prima la connessione (dati/comandi), poi i grafici: un problema
       // con Chart.js/offline non deve mai bloccare la dashboard.
       initConfigDirtyTracking();
+      initAccordions();
+      const hashTab = (window.location.hash || '').replace('#', '');
+      if (hashTab && document.getElementById('tab-' + hashTab)) switchTab(hashTab);
       connectWebSocket();
       startStatePartsPolling();
       try { initChart(); } catch (e) { console.warn('Grafici non inizializzati:', e); }
