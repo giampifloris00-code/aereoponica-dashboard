@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (data/index.html) +
      login MQTT + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: 48ba6f9e05d710bf6e949ed0afe0f9f299c6bc62d8744ba158573729f8fce8ad
+     sha256 sorgente locale: 41c9e48e50c2c3f95624c5d423885b5469bc084f49bae5247d791bff0debb4c7
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -1910,6 +1910,7 @@
         <div class="stat-row"><span>Heap libero / blocco max:</span><b id="robust-heap">--</b></div>
         <div class="stat-row"><span>NVS libere (entry):</span><b id="robust-nvs-free">--</b></div>
         <div class="stat-row"><span>Liveness rete / loop:</span><b id="sys-liveness">--</b></div>
+        <div class="stat-row"><span>Liveness publish / Oracle:</span><b id="sys-pub-live">--</b></div>
         <div class="stat-row"><span>Snapshot precedente:</span><b id="sys-diag-prev">--</b></div>
         <h4 style="margin:16px 0 8px;">🧾 Registro errori di sistema</h4>
         <div class="stat-row"><span>Wi-Fi:</span><b id="sys-wifi">--</b></div>
@@ -4463,7 +4464,8 @@
         setSys('sys-wifi-detail', data.wifi_mode ? (data.wifi_mode+' · '+data.wifi_status+' · RSSI '+data.rssi+' dBm · ch '+data.wifi_channel+' · IP '+data.ip+' · GW '+data.wifi_gateway+' · DNS '+data.wifi_dns+' · ciclo '+data.wifi_reconnect_cycle+' · '+data.wifi_reconnect_stage+' · retry '+data.wifi_next_retry_sec+' s · scan: '+data.wifi_scan_status+' · errore: '+data.wifi_last_error) : '--');
         setSys('sys-mqtt',data.sys_mqtt_status);
         setSys('sys-liveness', data.net_suspect_sec!==undefined ? ('sospetto '+data.net_suspect_sec+' s · DNS fail '+data.dns_fail_streak+' resolver '+(data.dns_resolver||'--')+' err '+(data.dns_last_error||'--')+' · MQTT '+(data.mqtt_resolve_mode||'hostname')+' '+(data.mqtt_broker_ip||'--')+' err '+(data.mqtt_last_error_type||0)+'/'+(data.mqtt_last_esp_err||0)+'/'+(data.mqtt_last_tls_err||0)+'/'+(data.mqtt_last_errno||0)+' heapErr '+Math.round((data.mqtt_err_heap_free||0)/1024)+'K/'+Math.round((data.mqtt_err_heap_max||0)/1024)+'K · AP-info '+(data.wifi_ap_info_ok?'ok':'FAIL')+' · MQTT pub fail '+data.mqtt_publish_failures+(data.mqtt_live_ms!==undefined?(' · live remoto '+(data.mqtt_live_ms/1000)+' s'+(data.mqtt_live_why?(' ('+({1:'publish falliti',2:'disconnessioni',3:'heap basso',4:'storico'}[data.mqtt_live_why]||'fallback')+')'):'')):'')+' · loop '+data.loop_last_ms+'/'+data.loop_max_ms+' ms · TWDT '+data.twdt_config_err+'/'+data.twdt_loop_add_err+'/'+data.twdt_supervisor_add_err+' · stack '+data.stack_loop_free+'/'+data.stack_supervisor_free+'/'+data.stack_mh_free) : '--');
-        setSys('sys-diag-prev', data.diag_prev_valid ? ('uptime '+data.diag_prev_uptime_sec+' s · heap '+Math.round(data.diag_prev_heap/1024)+' KB · fase '+data.diag_prev_phase+' · Wi-Fi '+data.diag_prev_wifi+' · MQTT '+data.diag_prev_mqtt) : 'nessuno');
+        setSys('sys-pub-live', data.pub_live_age_sec!==undefined ? ('publish ok '+data.pub_live_age_sec+' s fa · stage '+data.pub_live_stage+' · sessioni MarsPro saltate (Oracle) '+(data.mh_skip_oracle||0)+' · scritture storico rimandate '+(data.hist_deferred||0)) : '--');
+        setSys('sys-diag-prev', data.diag_prev_valid ? ('uptime '+data.diag_prev_uptime_sec+' s · heap '+Math.round(data.diag_prev_heap/1024)+'/'+Math.round((data.diag_prev_heap_max||0)/1024)+' KB · fase '+data.diag_prev_phase+' · Wi-Fi '+data.diag_prev_wifi+' · MQTT '+data.diag_prev_mqtt+' · publish '+(data.diag_prev_pub_age>=0?(data.diag_prev_pub_age+' s fa'):'mai')) : 'nessuno');
         setSys('sys-mh',data.sys_mh_status); setSys('sys-ota',data.sys_ota_status);
         setSys('sys-fs',data.sys_fs_status); setSys('sys-sensors',data.sys_sensors_status);
         window._sysEvents=data.sys_events||[]; window._sysEventsTotal=data.sys_events_total||window._sysEvents.length;
