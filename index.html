@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (data/index.html) +
      login MQTT + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: c07513783e2225d92b03c1d20e27ce38f2157c3a78b1586ddcec8a46ae61a906
+     sha256 sorgente locale: 4f9634badde302845cbc97d650e1519fd6038f411abae70e30badc42afcccd52
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -1921,7 +1921,8 @@
         <div class="stat-row"><span>LittleFS/storico:</span><b id="sys-fs">--</b></div>
         <div class="stat-row"><span>Sensori:</span><b id="sys-sensors">--</b></div>
         <div id="sys-events" style="font-size:0.82rem;max-height:260px;overflow:auto;border:1px solid var(--border);border-radius:10px;padding:10px;margin:10px 0;">Nessun evento ricevuto</div>
-        <div style="display:flex;gap:12px;flex-wrap:wrap;"><button class="btn btn-outline" id="btn-copy-sys-events" onclick="copySysEvents()">📋 Copia registro</button><button class="btn btn-outline" id="btn-export-sys-events" onclick="exportSysEvents()">📥 Esporta registro</button></div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;"><button class="btn btn-primary" id="btn-load-sys-events" onclick="loadFullSysEvents()">🧾 Carica registro completo</button><button class="btn btn-outline" id="btn-copy-sys-events" onclick="copySysEvents()">📋 Copia registro</button><button class="btn btn-outline" id="btn-export-sys-events" onclick="exportSysEvents()">📥 Scarica log (.txt)</button><button class="btn btn-outline" id="btn-export-sys-events-json" onclick="exportSysEventsJson()">📥 Scarica log (.json)</button></div>
+        <div id="sys-events-status" style="font-size:0.85rem;color:var(--text-muted);margin-top:8px;">Registro completo (24 eventi) caricabile anche da remoto.</div>
         <div id="maintenance-local-actions" style="display: flex; gap: 12px; flex-wrap: wrap; margin-top:12px;">
           <button class="btn btn-danger" id="btn-reboot-esp32" onclick="rebootESP32()">🔄 Riavvia ESP32</button>
           <button class="btn btn-outline" id="btn-export-config" onclick="exportConfigJson()">📥 Esporta Configurazione JSON</button>
@@ -2410,6 +2411,9 @@
       mergedState: {},       // ultima fusione delle 3 parti
       connectedAt: 0,        // ultima connessione MQTT riuscita (ms)
       historyPending: {},    // req -> richiesta storico in attesa di chunk
+      errorLogPending: {},   // req -> registro completo in attesa di chunk
+      errorLogSeq: 0,
+      errorLogTimeoutMs: 20000,
       historySeq: 0,         // contatore per req id univoci
       historyTimeoutMs: 20000, // attesa max chunk storico (test: riducibile)
       updatePending: null,   // check/do_update remoto in attesa di esito
@@ -2603,6 +2607,8 @@
       transport.mergedState = {};
       failPendingHistory('Connessione MQTT chiusa: storico non caricato. ' +
                          'Riconnettiti e riprova.');
+      failPendingErrorLog('Connessione MQTT chiusa: registro non caricato. ' +
+                          'Riconnettiti e riprova.');
       if (transport.client) {
         try { transport.client.end(true); } catch (e) {}
         transport.client = null;
@@ -2688,7 +2694,12 @@
           return;
         }
         if (topic === TOPIC_HISTORY) {
-          handleHistoryChunk(text);
+          // Stesso topic per storico e registro completo (v1.18.1):
+          // li distingue kind=error_log, nessuna ACL nuova.
+          var peek = null;
+          try { peek = JSON.parse(text); } catch (e) {}
+          if (peek && peek.kind === 'error_log') handleErrorLogChunk(text);
+          else handleHistoryChunk(text);
           return;
         }
         var partName = topic === TOPIC_STATE ? 'live'
@@ -2890,6 +2901,93 @@
       });
     }
 
+    // --- Registro errori completo da remoto (v1.18.1) ---
+    // fetch('/api/events') come in locale -> comando get_error_log,
+    // chunk kind=error_log su aereoponica/history ricomposti qui.
+    function failPendingErrorLog(message) {
+      var pending = transport.errorLogPending;
+      transport.errorLogPending = {};
+      Object.keys(pending).forEach(function (req) {
+        clearTimeout(pending[req].timer);
+        pending[req].reject(new Error(message));
+      });
+    }
+
+    function handleErrorLogChunk(text) {
+      var chunk;
+      try { chunk = JSON.parse(text); } catch (e) { return; }
+      if (!chunk || typeof chunk.req !== 'string') return;
+      var pending = transport.errorLogPending[chunk.req];
+      if (!pending) return;
+      var idx = Number(chunk.idx);
+      var total = Number(chunk.total);
+      if (!isFinite(idx) || !isFinite(total) || total < 1 || total > 32 ||
+          idx < 0 || idx >= total || !Array.isArray(chunk.sys_events)) return;
+      if (pending.chunks[idx]) return; // duplicato
+      pending.chunks[idx] = chunk;
+      pending.received++;
+      try {
+        window.dispatchEvent(new CustomEvent('aero-error-log-progress', {
+          detail: { received: pending.received, total: total }
+        }));
+      } catch (e) {}
+      if (pending.received < total) return;
+      clearTimeout(pending.timer);
+      delete transport.errorLogPending[chunk.req];
+      var events = [];
+      for (var i = 0; i < total; i++) {
+        events = events.concat(pending.chunks[i].sys_events);
+      }
+      var result = {
+        sys_events_total: pending.chunks[0].sys_events_total,
+        sys_events: events
+      };
+      pending.resolve({
+        ok: true,
+        status: 200,
+        json: function () { return Promise.resolve(result); },
+        text: function () { return Promise.resolve(JSON.stringify(result)); }
+      });
+    }
+
+    function fetchErrorLogRemote() {
+      if (!transport.client || !transport.client.connected) {
+        return Promise.reject(new Error(
+          'Non sei connesso al broker MQTT: registro completo non ' +
+          'disponibile da remoto. Connettiti e riprova.'));
+      }
+      transport.errorLogSeq++;
+      var req = 'elog-' + Date.now().toString(36) + '-' +
+                transport.errorLogSeq + '-' +
+                Math.random().toString(16).slice(2, 8);
+      if (req.length > 24) req = req.slice(0, 24);
+      var timeoutMs = transport.errorLogTimeoutMs;
+      return new Promise(function (resolve, reject) {
+        var timer = setTimeout(function () {
+          delete transport.errorLogPending[req];
+          reject(new Error(
+            'Tempo scaduto: l\'ESP32 non ha inviato il registro ' +
+            'completo entro ' + Math.round(timeoutMs / 1000) +
+            ' secondi. Verifica che l\'impianto sia online (firmware ' +
+            'v1.18.1 o superiore) e riprova.'));
+        }, timeoutMs);
+        transport.errorLogPending[req] = {
+          chunks: {}, received: 0, resolve: resolve, reject: reject,
+          timer: timer
+        };
+        try {
+          transport.client.publish(TOPIC_CMD, JSON.stringify({
+            action: 'get_error_log', req: req
+          }), { qos: 1 });
+        } catch (e) {
+          clearTimeout(timer);
+          delete transport.errorLogPending[req];
+          reject(new Error('Invio richiesta registro fallito: ' +
+                           ((e && e.message) || e)));
+        }
+      });
+    }
+
     function fetchHistoryRemote(url) {
       if (!transport.client || !transport.client.connected) {
         return Promise.reject(new Error(
@@ -2942,6 +3040,9 @@
         var u = String(url || '');
         if (u.indexOf('/api/history') >= 0) {
           return fetchHistoryRemote(u);
+        }
+        if (u.indexOf('/api/events') >= 0) {
+          return fetchErrorLogRemote();
         }
         if (u.indexOf('/api/status') >= 0 ||
             u.indexOf('/api/config') >= 0 ||
@@ -3112,7 +3213,8 @@
             node.disabled = true;
           }
         });
-      ['btn-copy-sys-events', 'btn-export-sys-events'].forEach(function (id) {
+      ['btn-load-sys-events', 'btn-copy-sys-events', 'btn-export-sys-events',
+       'btn-export-sys-events-json'].forEach(function (id) {
         var node = el(id);
         if (node) node.disabled = false;
       });
@@ -3121,8 +3223,8 @@
         var note = document.createElement('p');
         note.id = 'remote-maintenance-note';
         note.className = 'remote-local-only-note';
-        note.innerText = 'Da remoto puoi leggere, copiare ed esportare ' +
-          'il registro errori. Riavvio ESP32 ed esportazione ' +
+        note.innerText = 'Da remoto puoi caricare il registro completo ' +
+          '(24 eventi), leggerlo, copiarlo e scaricarlo. Riavvio ESP32 ed esportazione ' +
           'configurazione restano solo dalla dashboard locale.';
         card.appendChild(note);
       }
@@ -4470,6 +4572,10 @@
         setSys('sys-fs',data.sys_fs_status); setSys('sys-sensors',data.sys_sensors_status);
         window._sysEvents=data.sys_events||[]; window._sysEventsTotal=data.sys_events_total||window._sysEvents.length;
         const box=document.getElementById('sys-events');
+        // Registro completo caricato da poco: la telemetria (pochi eventi)
+        // non deve sovrascriverlo mentre Gian lo legge/scarica.
+        if(window._sysEventsFull && Date.now()-window._sysEventsFullAt<300000){ /* tieni il completo */ }
+        else
         if(box) box.innerHTML=(window._sysEvents.length?('<div style="padding:4px 0;color:var(--text-muted);font-size:0.85rem;">Ultimi '+window._sysEvents.length+' eventi (totale '+window._sysEventsTotal+')</div>'):'')+(window._sysEvents.length?window._sysEvents.map(e=>{
           const when=e.epoch?new Date(e.epoch*1000).toLocaleString('it-IT'):('uptime '+e.up_s+' s');
           const esc=x=>String(x||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -6390,18 +6496,51 @@
       alert(`Calibrazione temperatura con target ${target.toFixed(1)} °C inviata all'ESP32!`);
     }
 
-    function sysEventsText(events){return (events||window._sysEvents||[]).map(e=>((e.epoch?new Date(e.epoch*1000).toISOString():'uptime '+e.up_s+'s')+' ['+e.severity+'] '+e.source+': '+e.message)).join('\n');}
-    async function fullSysEventsText(){
-      // Locale: registro completo 24 eventi da /api/events (v1.15.4).
-      // Remoto: endpoint assente, usa gli eventi nello state MQTT.
+    function sysEventsText(events){return (events||window._sysEventsFull||window._sysEvents||[]).map(e=>((e.epoch?new Date(e.epoch*1000).toISOString():'uptime '+e.up_s+'s')+' ['+e.severity+'] '+e.source+': '+e.message)).join('\n');}
+    function sysEventsStatus(t){const e=document.getElementById('sys-events-status'); if(e)e.innerText=t;}
+    function renderFullSysEvents(events,total){
+      window._sysEventsFull=events||[]; window._sysEventsFullAt=Date.now();
+      window._sysEventsTotal=total||window._sysEventsFull.length;
+      const box=document.getElementById('sys-events');
+      if(box) box.innerHTML=('<div style="padding:4px 0;color:var(--text-muted);font-size:0.85rem;">Registro completo: '+window._sysEventsFull.length+' eventi (totale '+window._sysEventsTotal+')</div>')+(window._sysEventsFull.length?window._sysEventsFull.map(e=>{
+        const when=e.epoch?new Date(e.epoch*1000).toLocaleString('it-IT'):('uptime '+e.up_s+' s');
+        return '<div style="padding:6px 0;border-bottom:1px solid var(--border);"><b>'+escapeHtml(e.severity)+'</b> · '+escapeHtml(e.source)+' · '+escapeHtml(when)+'<br>'+escapeHtml(e.message)+'</div>';
+      }).join(''):'Nessun evento');
+    }
+    // Registro completo 24 eventi: locale GET /api/events; remoto lo shim
+    // MQTT traduce la stessa fetch in get_error_log a chunk (v1.18.1) ed
+    // emette eventi di progresso chunk ricevuti/totali.
+    async function loadFullSysEvents(){
+      const btn=document.getElementById('btn-load-sys-events');
+      if(btn)btn.disabled=true;
+      sysEventsStatus('Caricamento registro completo…');
+      const onProg=e=>{const d=e.detail||{}; sysEventsStatus('Caricamento registro completo: chunk '+d.received+'/'+d.total+'…');};
+      window.addEventListener('aero-error-log-progress',onProg);
       try{
         const r=await fetch('/api/events');
-        if(r.ok){const d=await r.json(); if(d.sys_events) return sysEventsText(d.sys_events);}
-      }catch(e){}
-      return sysEventsText();
+        if(!r.ok) throw new Error('risposta non valida');
+        const d=await r.json();
+        if(!d||!Array.isArray(d.sys_events)) throw new Error('registro non valido');
+        renderFullSysEvents(d.sys_events,d.sys_events_total);
+        sysEventsStatus('Registro completo caricato: '+d.sys_events.length+' eventi. Ora puoi copiarlo o scaricarlo.');
+        return d;
+      }catch(e){
+        sysEventsStatus('⚠️ Registro completo non caricato: '+((e&&e.message)||e));
+        return null;
+      }finally{
+        window.removeEventListener('aero-error-log-progress',onProg);
+        if(btn)btn.disabled=false;
+      }
     }
-    async function copySysEvents(){const t=await fullSysEventsText();try{await navigator.clipboard.writeText(t);alert('Registro copiato');}catch(e){alert(t||'Nessun evento');}}
-    async function exportSysEvents(){const t=await fullSysEventsText();const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/plain'}));a.download='registro-errori-aereoponica.txt';a.click();}
+    async function ensureFullSysEvents(){
+      if(window._sysEventsFull && Date.now()-window._sysEventsFullAt<300000)
+        return {sys_events:window._sysEventsFull,sys_events_total:window._sysEventsTotal};
+      return loadFullSysEvents();
+    }
+    async function copySysEvents(){const d=await ensureFullSysEvents();const t=sysEventsText(d?d.sys_events:null);try{await navigator.clipboard.writeText(t);alert('Registro completo copiato');}catch(e){alert(t||'Nessun evento');}}
+    function downloadSysEventsFile(name,content,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type:type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);}
+    async function exportSysEvents(){const d=await ensureFullSysEvents();if(!d)return;downloadSysEventsFile('registro-errori-aereoponica.txt',sysEventsText(d.sys_events),'text/plain');}
+    async function exportSysEventsJson(){const d=await ensureFullSysEvents();if(!d)return;downloadSysEventsFile('registro-errori-aereoponica.json',JSON.stringify({sys_events_total:d.sys_events_total,sys_events:d.sys_events},null,2),'application/json');}
     function resetTempCalib() {
       if (confirm("Vuoi ripristinare l'offset di temperatura a 0.0 °C?")) {
         sendCommand({ action: "reset_temp_calib" });
