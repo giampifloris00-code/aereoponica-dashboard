@@ -4,7 +4,7 @@
      Dashboard remota = dashboard locale (data/index.html) +
      login MQTT + shim di trasporto MQTT. Per aggiornarla:
        python tools/build_remote.py
-     sha256 sorgente locale: 41c9e48e50c2c3f95624c5d423885b5469bc084f49bae5247d791bff0debb4c7
+     sha256 sorgente locale: c07513783e2225d92b03c1d20e27ce38f2157c3a78b1586ddcec8a46ae61a906
      Nessuna credenziale in questo file: le inserisce l'utente
      e restano solo nel localStorage del suo browser.
      ============================================================ -->
@@ -5872,7 +5872,11 @@
           body: JSON.stringify(cmdObj)
         })
         .then(r => r.json())
-        .then(() => {
+        .then(res => {
+          // Solo qui c'e' un esito: via WebSocket il comando non ha risposta.
+          if (res.status !== 'ok') {
+            alert('Comando non eseguito: ' + (res.message || 'errore'));
+          }
           fetchStatusHttp();
         })
         .catch(err => {
